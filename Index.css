@@ -1,0 +1,121 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+@import url('https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Cairo:wght@400;600;700;800;900&display=swap');
+
+:root{
+  --navy:#07122e;
+  --navy-2:#0b1e4d;
+  --navy-3:#122a63;
+  --gold:#c9a227;
+  --gold-2:#e8c85a;
+  --gold-3:#f7e8a8;
+  --paper:#fbf8f0;
+  --surface:#ffffff;
+  --ink:#10182e;
+  --muted:#667085;
+  --line:#e9dfbd;
+  --safe-area-inset-top: var(--safe-area-inset-top, 0px);
+  --success:#15803d;
+  --danger:#dc2626;
+  --warning:#d97706;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;direction:rtl}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:'Cairo',system-ui,sans-serif;overflow-x:clip;direction:rtl;text-align:right}
+h1,h2,h3,.serif{font-family:'Amiri',serif}
+button,input,select,textarea{font-family:inherit}
+input,select,textarea{outline:none}
+input:focus,select:focus,textarea:focus{border-color:var(--gold)!important;box-shadow:0 0 0 4px rgba(201,162,39,.16)}
+input:invalid{border-color:#fca5a5}
+.gold-text{background:linear-gradient(120deg,#9a7712,#e8c85a 45%,#fff2b0 60%,#c9a227);-webkit-background-clip:text;background-clip:text;color:transparent}
+.glass{background:rgba(255,255,255,.82);backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.8);box-shadow:0 18px 45px rgba(7,18,46,.10)}
+.glass-dark{background:rgba(255,255,255,.08);border:1px solid rgba(232,200,90,.28);backdrop-filter:blur(14px)}
+.hero-bg{background:radial-gradient(circle at 18% 18%,rgba(201,162,39,.42),transparent 28%),radial-gradient(circle at 88% 30%,rgba(38,77,160,.7),transparent 34%),linear-gradient(135deg,#050d24 0%,#0b1e4d 58%,#132f6d 100%)}
+.pattern{background-image:radial-gradient(rgba(201,162,39,.16) 1px,transparent 1px);background-size:22px 22px}
+.card-hover{transition:transform .25s ease,box-shadow .25s ease}
+.card-hover:hover{transform:translateY(-5px);box-shadow:0 22px 45px rgba(7,18,46,.14)}
+.nav-scroll::-webkit-scrollbar{height:5px}.nav-scroll::-webkit-scrollbar-thumb{background:#c9a227;border-radius:99px}
+input[type=range]{accent-color:#c9a227}
+::selection{background:#e8c85a;color:#07122e}
+
+/* ===== تحسينات الأم الجديدة - RTL + حركة + انتقالات ===== */
+
+/* كل الصفحات RTL ثابت */
+[dir="rtl"]{direction:rtl;text-align:right}
+[dir="rtl"] input,[dir="rtl"] select,[dir="rtl"] textarea{text-align:right}
+[dir="rtl"] input[inputmode="numeric"]{text-align:left;direction:ltr}
+
+/* انتقالات عامة لكل الأزرار والكروت */
+button{transition:transform .18s ease,background .18s ease,box-shadow .18s ease,border-color .18s ease}
+button:active{transform:scale(.98)}
+a{transition:color .18s ease,opacity .18s ease}
+
+/* الميزان بيتحرك حركة خفيفة في الهيدر والهيرو */
+@keyframes mizan-sway{
+  0%,100%{transform:rotate(-3deg) translateY(0)}
+  50%{transform:rotate(3deg) translateY(-2px)}
+}
+@keyframes mizan-float{
+  0%,100%{transform:translateY(0)}
+  50%{transform:translateY(-6px)}
+}
+.scale-move{animation:mizan-sway 3.2s ease-in-out infinite;transform-origin:center}
+.hero-scale{animation:mizan-float 4s ease-in-out infinite}
+
+/* ظهور ناعم للصفحات والكروت */
+@keyframes fade-up{
+  from{opacity:0;transform:translateY(12px)}
+  to{opacity:1;transform:translateY(0)}
+}
+@keyframes fade-in{
+  from{opacity:0}
+  to{opacity:1}
+}
+main > section{animation:fade-up .45s ease both}
+.glass,.card-hover{animation:fade-up .45s ease both}
+
+/* نافذة الحجز والشات والذكاء الاصطناعي */
+@keyframes pop-in{
+  from{opacity:0;transform:scale(.96) translateY(10px)}
+  to{opacity:1;transform:scale(1) translateY(0)}
+}
+[role="dialog"] > div > div{animation:pop-in .25s ease both}
+
+/* رسائل الشات */
+@keyframes chat-in{
+  from{opacity:0;transform:translateY(6px)}
+  to{opacity:1;transform:translateY(0)}
+}
+
+/* أخطاء التحقق */
+.field-error{color:var(--danger);font-size:12px;line-height:1.6;margin-top:4px}
+.input-error{border-color:#fca5a5!important;box-shadow:0 0 0 4px rgba(220,38,38,.10)!important}
+
+/* شارات الحالات - ضمان / هوية / شكوى */
+.badge{ display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700 }
+.badge-reserved{background:#fef3c7;color:#92400e}
+.badge-review{background:#dbeafe;color:#1e40af}
+.badge-done{background:#dcfce7;color:#166534}
+.badge-dispute{background:#fee2e2;color:#991b1b}
+
+/* لوحة الإدارة */
+.admin-card{transition:transform .2s ease,box-shadow .2s ease}
+.admin-card:hover{transform:translateY(-3px)}
+
+/* سكرول بار أنعم */
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-track{background:#f1ead6}
+::-webkit-scrollbar-thumb{background:#c9a227;border-radius:99px}
+
+/* الموبايل - مساحات آمنة وعدم خروج المحتوى */
+@media (max-width:640px){
+  body{overflow-x:clip}
+  .glass{backdrop-filter:blur(12px)}
+}
+
+/* طباعة - لو احتجت نسخة ورقية من صفحة واحدة */
+@media print{
+  header,footer,.fixed{display:none!important}
+  body{background:#fff}
+}
