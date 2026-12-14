@@ -54,11 +54,28 @@ export const isValidNationalId=(id:string)=>/^\d{14}$/.test(id.trim());
 export const onlyDigits=(v:string)=>v.replace(/[^\d]/g,'');
 export const onlyLetters=(v:string)=>v.replace(/[^A-Za-z\u0600-\u06FF\s]/g,'');
 
-async function callApi(action:string,args:any){
-  const res=await fetch("actions",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action,args})});
-  const json=await res.json().catch(()=>({}));
-  if(!res.ok||json.error) throw new Error(json.error||`تعذر إتمام الطلب (${res.status})`);
-  return json.data;
+// ---------- Supabase - توصيل حقيقي بدون مكتبات إضافية ----------
+const SUPABASE_URL = (import.meta as any).env?.VITE_SUPABASE_URL || "";
+const SUPABASE_ANON = (import.meta as any).env?.VITE_SUPABASE_ANON_KEY || "";
+async function supabaseInsert(table:string, row:any){
+  if(!SUPABASE_URL || !SUPABASE_ANON) throw new Error('متغيرات Supabase مش متظبطة في Vercel. اتأكد إن VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY موجودين وعملت Redeploy.');
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}`, {method:'POST', headers:{'apikey':SUPABASE_ANON,'Authorization':`Bearer ${SUPABASE_ANON}`,'Content-Type':'application/json','Prefer':'return=minimal'}, body: JSON.stringify(row)});
+  if(!res.ok){
+    const txt = await res.text().catch(()=> '');
+    if(res.status===401 || res.status===403 || txt.includes('row-level security') || txt.includes('RLS')) throw new Error('الجدول مقفول بسياسة RLS. افتح Supabase > Authentication > Policies واسمح بالـ Insert للزوار للجدول ده، وبعدين جرب تاني.');
+    if(txt.includes('column') || txt.includes('Could not find')) throw new Error('اسم عمود مش مطابق للجدول في Supabase. راجع أسماء الأعمدة وحاول تاني.');
+    throw new Error(`تعذر الحفظ في Supabase (${res.status}).`);
+  }
+}
+async function supabaseCount(table:string){
+  try{
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}?select=id&limit=1`, {headers:{'apikey':SUPABASE_ANON,'Authorization':`Bearer ${SUPABASE_ANON}`}});
+    if(!res.ok) return 0;
+    const range = res.headers.get('content-range') || '';
+    const parts = range.split('/');
+    const n = parseInt(parts[1]||'0',10);
+    return isNaN(n)?0:n;
+  }catch{ return 0; }
 }
 function Shell({children}:{children:React.ReactNode}){return <div dir="rtl" lang="ar" data-safe-area-inset-root style={{boxSizing:'border-box',paddingTop:'var(--safe-area-inset-top)',minHeight:'100vh',background:'var(--paper)'}}>{children}</div>}
 function Notice(){return <div className="bg-[#07122e] text-white text-center px-4 py-2.5 text-[13px] sm:text-sm leading-6"><span className="text-[#e8c85a] font-bold">تنويه مهم: </span>ميزان وسيط تقني وليست مكتب محاماة. المحامي وحده مسؤول عن الاستشارة والرأي القانوني.</div>}
@@ -123,7 +140,7 @@ export default function App(){
   ]);
   const [aiInput,setAiInput]=useState('');
 
-  useEffect(()=>{ (async()=>{ try{ const [b,a,c,l]=await Promise.all([callApi('records.list',{collection:'bookings',limit:100}),callApi('records.list',{collection:'assistant_applications',limit:100}),callApi('records.list',{collection:'complaints',limit:100}),callApi('records.list',{collection:'lawyer_applications',limit:100})]); setSavedCounts({bookings:b.records.length,assistants:a.records.length,complaints:c.records.length,lawyers:l.records.length}); }catch{ setApiNote('الخدمة السحابية غير متاحة الآن في المعاينة. يمكنك تصفح المنصة كاملة، وستعمل النماذج بعد النشر.'); } })(); },[]);
+  useEffect(()=>{ (async()=>{ if(!SUPABASE_URL || !SUPABASE_ANON){ setApiNote('النماذج هتشتغل بعد ما متغيرات Supabase تتظبط في Vercel وتعمل Redeploy.'); return; } const [b,a,co,l]=await Promise.all([supabaseCount('bookings'),supabaseCount('assistant_applications'),supabaseCount('complaints'),supabaseCount('lawyer_applications')]); setSavedCounts({bookings:b,assistants:a,complaints:co,lawyers:l}); })(); },[]);
 
   const filtered=useMemo(()=>LAWYERS.filter(l=>(specFilter==='الكل'||l.spec===specFilter)&&l.price<=maxPrice&&l.rating>=minRating&&(search===''||l.name.includes(search))),[specFilter,maxPrice,minRating,search]);
   const baseBookingPrice = booking.service.includes('فورية')?350:booking.service.includes('مكتوبة')?500:booking.service.includes('مراجعة')?750:booking.service.includes('كتابة')?1200:900;
@@ -158,6 +175,7 @@ export default function App(){
     if(!lawyerForm.exp.trim()) errs.lExp='اكتب سنوات الخبرة.';
     setFormErrors(errs); return Object.keys(errs).length===0;
   }
+
   function validateComplaint(){
     const errs:Record<string,string>={};
     if(!isValidName(complaint.name)) errs.cName='الاسم حروف فقط.';
@@ -171,7 +189,22 @@ export default function App(){
     if(kind==='complaints' && !validateComplaint()) return;
     if(kind==='lawyer_applications' && !validateLawyer()) return;
     setBusy(kind);setResult('');
-    try{ const key=`${kind}-${Date.now()}-${Math.random().toString(36).slice(2,8)}`; await callApi('records.create',{collection:kind,value,idempotency_key:key}); const lists=await callApi('records.list',{collection:kind,limit:100}); setSavedCounts(s=>({...s,[kind==='bookings'?'bookings':kind==='assistant_applications'?'assistants':kind==='lawyer_applications'?'lawyers':'complaints']:lists.records.length})); setResult(kind==='bookings'?`تم تسجيل طلب الحجز. إجمالي: ${bookingPrice} جنيه (أتعاب ${baseBookingPrice} + رسوم منصة ${platformFee}). المبلغ محجوز في الضمان حتى التسليم + 48 ساعة مراجعة.`:kind==='assistant_applications'?'تم تسجيل طلب التقديم كمساعد. ستصلك خطوات الاختبار والتدريب.':kind==='lawyer_applications'?'تم تسجيل طلبك كمحامي. هنطابق الرقم القومي ورقم القيد، وهنبلغك بعد المراجعة. لحد ما يتم التوثيق مش هتظهر في البحث.':'تم تسجيل الشكوى. سيتم قيدها ومراجعتها وفق خطوات الشكاوى الموضحة.'); }
+    try{
+      if(kind==='bookings'){
+        await supabaseInsert('bookings',{client_name:booking.name, client_phone:booking.phone, client_national_id:booking.nationalId||null, lawyer_name:selectedLawyer?.name||'غير محدد', specialty:booking.spec, service:booking.service, lawyer_fee:baseBookingPrice, platform_fee:platformFee, total:bookingPrice, tx_id:booking.txId, details:booking.details||null, status:'محجوز'});
+      } else if(kind==='assistant_applications'){
+        await supabaseInsert('assistant_applications',{full_name:assistant.name, phone:assistant.phone, national_id:assistant.nationalId||null, university:assistant.university, year:assistant.year, skill:assistant.skill, note:assistant.note||null, status:'قيد المراجعة'});
+      } else if(kind==='lawyer_applications'){
+        // ملحوظة: عمود note مش موجود في جدول lawyer_applications في Supabase، فبنضم النبذة للخبرة عشان متضيعش وميحصلش خطأ عمود
+        const expWithNote = lawyerForm.note?.trim() ? `${lawyerForm.exp} | نبذة: ${lawyerForm.note.trim()}` : lawyerForm.exp;
+        await supabaseInsert('lawyer_applications',{full_name:lawyerForm.name, phone:lawyerForm.phone, national_id:lawyerForm.nationalId, bar_number:lawyerForm.barNumber, specialty:lawyerForm.spec, city:lawyerForm.city, experience:expWithNote, status:'قيد المراجعة'});
+      } else {
+        await supabaseInsert('complaints',{name:complaint.name, phone:complaint.phone, type:complaint.type, subject:complaint.subject, details:complaint.details||null, status:'قيد المراجعة'});
+      }
+      const n = await supabaseCount(kind);
+      setSavedCounts(s=>({...s,[kind==='bookings'?'bookings':kind==='assistant_applications'?'assistants':kind==='lawyer_applications'?'lawyers':'complaints']:n}));
+      setResult(kind==='bookings'?`تم تسجيل طلب الحجز وحفظه. إجمالي: ${bookingPrice} جنيه (أتعاب ${baseBookingPrice} + رسوم منصة ${platformFee}). المبلغ محجوز في الضمان حتى التسليم + 48 ساعة مراجعة.`:kind==='assistant_applications'?'تم تسجيل طلب التقديم كمساعد. ستصلك خطوات الاختبار والتدريب.':kind==='lawyer_applications'?'تم تسجيل طلبك كمحامي. هنطابق الرقم القومي ورقم القيد، وهنبلغك بعد المراجعة. لحد ما يتم التوثيق مش هتظهر في البحث.':'تم تسجيل الشكوى. سيتم قيدها ومراجعتها وفق خطوات الشكاوى الموضحة.');
+    }
     catch(e:any){setResult(e.message||'تعذر الحفظ. حاول مرة أخرى.');}
     setBusy('');
   }
@@ -179,7 +212,6 @@ export default function App(){
 
   const sendChat=()=>{
     const t=chatInput.trim(); if(!t) return;
-    // فلتر منع التسريب: حجب أرقام وروابط
     const blocked=/(\d{11,}|01[0125]\d{8}|https?:\/\/|wa\.me|telegram|@)/.test(t);
     if(blocked){ setChatMessages(m=>[...m,{from:'النظام',text:'تم حجب الرسالة: ممنوع تبادل أرقام أو روابط خارج المنصة. التواصل هنا فقط.'}]); setChatInput(''); return; }
     setChatMessages(m=>[...m,{from:'أنت',text:t}]); setChatInput('');
@@ -232,7 +264,7 @@ export default function App(){
     <header data-safe-area-sticky-top className="sticky top-[var(--safe-area-inset-top)] z-40 bg-[#07122e]/95 backdrop-blur text-white shadow-xl">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 h-[72px] flex items-center gap-3"><button onClick={()=>go('home')} className="flex items-center gap-2 shrink-0"><span className="w-11 h-11 rounded-2xl bg-[#c9a227] text-[#07122e] grid place-items-center"><Scale size={26}/></span><span className="text-right leading-none"><b className="block text-2xl serif">ميزان</b><small className="tracking-[.25em] text-[#e8c85a] text-[10px]">MIZAN</small></span></button>
       <nav className="hidden lg:flex items-center gap-1 ms-4 overflow-x-auto nav-scroll">{PAGES.slice(0,8).map(p=><button key={p.id} onClick={()=>go(p.id)} className={`px-3 py-2 rounded-full text-sm whitespace-nowrap ${page===p.id?'bg-[#c9a227] text-[#07122e] font-extrabold':'hover:bg-white/10'}`}>{p.label}</button>)}</nav>
-      <div className="ms-auto flex gap-2 items-center"><select value={role} onChange={e=>setRole(e.target.value as Role)} className="bg-white/10 border border-white/20 rounded-full px-3 py-2 text-sm" title="اختر الدور للمعاينة"><option value="client">عميل</option><option value="lawyer">محامي</option><option value="assistant">مساعد</option><option value="secretary">سكرتيرة</option><option value="admin">إداري</option><option value="president">رئيس</option></select><button onClick={()=>{setSelectedLawyer(null);setBookingOpen(true)}} className="hidden sm:block bg-[#c9a227] text-[#07122e] px-4 py-2.5 rounded-full font-extrabold text-sm">احجز استشارتك</button><button onClick={()=>setMenu(!menu)} className="lg:hidden p-2 rounded-lg border border-white/20" aria-label="القائمة"><Menu/></button></div></div>
+      <div className="ms-auto flex gap-2 items-center"><select value={role} onChange={e=>setRole(e.target.value as Role)} className="bg-white text-[#07122e] border border-white/20 rounded-full px-3 py-2 text-sm font-bold" title="اختر الدور للمعاينة - معاينة فقط، مش حساب حقيقي"><option className="text-[#07122e] bg-white" value="client">عميل - للمعاينة</option><option className="text-[#07122e] bg-white" value="lawyer">محامي - للمعاينة</option><option className="text-[#07122e] bg-white" value="assistant">مساعد - للمعاينة</option><option className="text-[#07122e] bg-white" value="secretary">سكرتيرة - للمعاينة</option><option className="text-[#07122e] bg-white" value="admin">إداري - للمعاينة</option><option className="text-[#07122e] bg-white" value="president">رئيس - للمعاينة</option></select><button onClick={()=>{setSelectedLawyer(null);setBookingOpen(true)}} className="hidden sm:block bg-[#c9a227] text-[#07122e] px-4 py-2.5 rounded-full font-extrabold text-sm">احجز استشارتك</button><button onClick={()=>setMenu(!menu)} className="lg:hidden p-2 rounded-lg border border-white/20" aria-label="القائمة"><Menu/></button></div></div>
       {menu&&<div className="lg:hidden border-t border-white/10 px-4 py-3 grid grid-cols-2 gap-2 max-h-[60vh] overflow-y-auto">{PAGES.map(p=><button key={p.id} onClick={()=>go(p.id)} className={`text-start px-3 py-2.5 rounded-xl text-sm ${page===p.id?'bg-[#c9a227] text-[#07122e] font-bold':'bg-white/5'}`}>{p.label}</button>)}</div>}
     </header>
     <main>
@@ -240,7 +272,8 @@ export default function App(){
       {page==='admin'&&renderAdmin()}
       {page==='services'&&<section className="max-w-7xl mx-auto px-4 sm:px-6 py-12 sm:py-16"><SectionTitle kicker="خدماتنا" title="خدمة لكل مرحلة قانونية" sub="السعر والمدة والتعديلات واضحة قبل الدفع. ميزان وسيط تقني وليست مكتب محاماة."/><div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">{SERVICES.map(s=><article key={s.title} className="glass card-hover rounded-3xl p-6"><s.icon className="text-[#a37f12]" size={34}/><h3 className="text-2xl font-bold mt-4">{s.title}</h3><p className="text-[#667085] leading-7 mt-2">{s.desc}</p><div className="grid grid-cols-3 gap-2 text-center mt-5"><div className="bg-[#fbf8f0] rounded-xl p-3"><small className="text-[#667085]">السعر</small><b className="block mt-1">{s.price}</b></div><div className="bg-[#fbf8f0] rounded-xl p-3"><small className="text-[#667085]">التسليم</small><b className="block mt-1 text-sm">{s.time}</b></div><div className="bg-[#fbf8f0] rounded-xl p-3"><small className="text-[#667085]">التعديلات</small><b className="block mt-1 text-sm">{s.edits}</b></div></div><button onClick={()=>{setBooking({...booking,service:s.title});setBookingOpen(true)}} className="mt-5 w-full bg-[#07122e] text-white py-3 rounded-xl font-bold">ابدأ الخدمة</button></article>)}</div>
       <div className="mt-12 bg-[#07122e] text-white rounded-[28px] p-6 sm:p-9 grid lg:grid-cols-[1fr_.8fr] gap-6 items-center"><div><h3 className="text-3xl font-bold">حاسبة تقديرية لسعر العقد</h3><p className="text-white/70 leading-7 mt-2">السعر النهائي يؤكده المحامي قبل الدفع، ولا يتحرك المبلغ إلا من الضمان بعد اعتمادك.</p><div className="mt-4 bg-white/10 rounded-2xl p-4 text-sm leading-7"><b>مثال على التقسيم:</b> أتعاب محامي 500 + رسوم منصة 50 = <b>550 إجمالي</b>. المحامي ياخد 500 كاملة. أول 5 طلبات بدون رسوم منصة.</div></div><div className="glass text-[#07122e] rounded-3xl p-5"><label className="font-bold text-sm">نوع العقد</label><select value={calc.type} onChange={e=>setCalc({...calc,type:e.target.value})} className="w-full border rounded-xl p-3 mt-2 bg-white"><option>عقد إيجار</option><option>عقد شراكة</option><option>عقد عمل</option></select><div className="grid grid-cols-2 gap-3 mt-3"><label className="text-sm font-bold">عدد الصفحات: {calc.pages}<input type="range" min="1" max="30" value={calc.pages} onChange={e=>setCalc({...calc,pages:+e.target.value})} className="w-full"/></label><label className="text-sm font-bold">التعقيد<select value={calc.complex} onChange={e=>setCalc({...calc,complex:e.target.value})} className="w-full border rounded-xl p-2.5 mt-1 bg-white"><option>بسيط</option><option>متوسط</option><option>معقد</option></select></label></div><div className="flex justify-between items-center bg-[#fbf8f0] rounded-xl p-4 mt-4"><span>تقدير مبدئي</span><b className="text-2xl">{calcPrice.toLocaleString('ar-EG')} جنيه</b></div><button onClick={()=>{setBooking({...booking,service:'كتابة عقد'});setBookingOpen(true)}} className="w-full mt-3 bg-[#c9a227] py-3 rounded-xl font-extrabold">اطلب كتابة العقد</button></div></div></section>}
-      {page==='lawyers'&&<section className="max-w-7xl mx-auto px-4 sm:px-6 py-12 sm:py-16"><div className="bg-[#07122e] text-white rounded-2xl p-4 flex flex-wrap gap-3 items-center mb-6"><span className="font-bold">محامي؟</span><span className="text-white/75 text-sm">سجّل بالكارنيه والرقم القومي واظهر في البحث بعد التوثيق.</span><button onClick={()=>go('register-lawyer')} className="ms-auto bg-[#c9a227] text-[#07122e] px-5 py-2.5 rounded-full font-extrabold text-sm">سجّل كمحامي</button></div><SectionTitle kicker="ابحث عن محامي" title="محامون موثّقون، واختيارك على أساس واضح" sub="ميزان وسيط تقني وليست مكتب محاماة. المحامي وحده مسؤول عن الاستشارة."/>
+      {page==='lawyers'&&<section className="max-w-7xl mx-auto px-4 sm:px-6 py-12 sm:py-16"><SectionTitle kicker="ابحث عن محامي" title="محامون موثّقون، واختيارك على أساس واضح" sub="ميزان وسيط تقني وليست مكتب محاماة. المحامي وحده مسؤول عن الاستشارة."/>
+      <div className="bg-[#07122e] text-white rounded-2xl p-4 flex flex-wrap gap-3 items-center mb-6"><span className="font-bold">محامي؟</span><span className="text-white/75 text-sm">سجّل بالكارنيه والرقم القومي واظهر في البحث بعد التوثيق.</span><button onClick={()=>go('register-lawyer')} className="ms-auto bg-[#c9a227] text-[#07122e] px-5 py-2.5 rounded-full font-extrabold text-sm">سجّل كمحامي</button></div>
       <div className="glass rounded-3xl p-4 sm:p-5 grid lg:grid-cols-[1.3fr_.7fr_.7fr_.8fr] gap-3"><label className="flex items-center gap-2 border rounded-2xl px-3 bg-white"><Search size={18} className="text-[#a37f12]"/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="ابحث باسم المحامي…" className="w-full py-3 outline-none"/></label><select value={specFilter} onChange={e=>setSpecFilter(e.target.value)} className="border rounded-2xl px-3 py-3 bg-white"><option>الكل</option><option>أحوال شخصية</option><option>عقارات وإيجارات</option><option>شركات</option><option>جنائي</option></select><label className="border rounded-2xl px-3 py-2 bg-white text-sm">أقصى سعر: <b>{maxPrice} جنيه</b><input type="range" min="250" max="600" step="50" value={maxPrice} onChange={e=>setMaxPrice(+e.target.value)} className="w-full"/></label><select value={minRating} onChange={e=>setMinRating(+e.target.value)} className="border rounded-2xl px-3 py-3 bg-white"><option value={0}>كل التقييمات</option><option value={4.7}>4.7 فأعلى</option><option value={4.8}>4.8 فأعلى</option><option value={4.9}>4.9 فأعلى</option></select></div>
       <div className="flex justify-between items-center mt-7 mb-4"><h3 className="text-xl font-bold">النتائج: {filtered.length} محامٍ</h3><button onClick={()=>{setSpecFilter('الكل');setMaxPrice(600);setMinRating(0);setSearch('')}} className="text-sm font-bold text-[#a37f12]">مسح الفلاتر</button></div>
       {filtered.length===0?<div className="glass rounded-3xl p-10 text-center">لا توجد نتائج مطابقة. جرّب توسيع السعر أو التقييم.</div>:<div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">{filtered.map(l=><LawyerCard key={l.name} l={l} onBook={()=>{setSelectedLawyer(l);setBooking({...booking,spec:l.spec});setBookingOpen(true)}}/>)}</div>}</section>}
@@ -268,7 +301,6 @@ export default function App(){
     </main>
     <footer className="bg-[#050d24] text-white mt-10"><div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 grid md:grid-cols-4 gap-8"><div><div className="flex gap-2 items-center"><span className="w-10 h-10 rounded-xl bg-[#c9a227] text-[#07122e] grid place-items-center"><Scale/></span><b className="text-2xl serif">ميزان — MIZAN</b></div><p className="text-white/70 leading-7 mt-4">منصة عربية تنظم الوصول للخدمات القانونية، بسعر واضح وضمان ومتابعة.</p><p className="text-[#e8c85a] font-bold mt-3">تحت إدارة مؤمن أبو الخير</p></div><div><h4 className="font-bold text-[#e8c85a]">المنصة</h4><div className="grid gap-2 mt-4 text-white/75">{PAGES.slice(0,6).map(p=><button key={p.id} onClick={()=>go(p.id)} className="text-start">{p.label}</button>)}</div></div><div><h4 className="font-bold text-[#e8c85a]">الخدمات</h4><div className="grid gap-2 mt-4 text-white/75">{PAGES.slice(6,11).map(p=><button key={p.id} onClick={()=>go(p.id)} className="text-start">{p.label}</button>)}</div></div><div><h4 className="font-bold text-[#e8c85a]">ابدأ الآن</h4><div className="grid gap-2 mt-4"><button onClick={()=>{setBookingOpen(true)}} className="bg-[#c9a227] text-[#07122e] py-3 rounded-xl font-bold">احجز استشارتك</button><button onClick={()=>go('complaints')} className="border border-white/25 py-3 rounded-xl font-bold">قدّم شكوى</button></div></div></div><div className="border-t border-white/10"><p className="max-w-7xl mx-auto px-4 sm:px-6 py-5 text-sm leading-7 text-white/70"><b className="text-white">تنويه قانوني:</b> ميزان وسيط تقني وليست مكتب محاماة. المحامي وحده مسؤول عن الاستشارة والرأي القانوني. التزام المحامي بذل عناية وليس تحقيق نتيجة. | تحت إدارة مؤمن أبو الخير</p></div></footer>
 
-    {/* أزرار عائمة: شات + ذكاء اصطناعي */}
     <div className="fixed bottom-5 left-5 z-50 flex flex-col gap-2">
       <button onClick={()=>setChatOpen(!chatOpen)} className="bg-[#07122e] text-white px-4 py-3 rounded-full shadow-2xl flex gap-2 items-center font-bold text-sm"><MessageCircle size={18}/> شات الملف</button>
       <button onClick={()=>setAiOpen(!aiOpen)} className="bg-[#c9a227] text-[#07122e] px-4 py-3 rounded-full shadow-2xl flex gap-2 items-center font-extrabold text-sm"><Bot size={18}/> مساعد ميزان AI</button>
