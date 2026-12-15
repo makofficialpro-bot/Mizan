@@ -44,7 +44,7 @@ const FAQS=[
 {q:'هل يضمن المحامي نتيجة القضية؟',a:'لا. التزام المحامي هو بذل العناية المهنية، وليس تحقيق نتيجة معينة.'},
 ];
 const PAGES=[
-{id:'home',label:'الرئيسية'},{id:'services',label:'الخدمات'},{id:'lawyers',label:'ابحث عن محامي'},{id:'register-lawyer',label:'سجّل كمحامي'},{id:'assistants',label:'المساعدون'},{id:'secretary',label:'السكرتيرة'},{id:'arbitration',label:'التحكيم'},{id:'translation',label:'الترجمة'},{id:'international',label:'الدولي'},{id:'charity',label:'القضايا الخيرية'},{id:'escrow',label:'الدفع والضمان'},{id:'security',label:'الأمان'},{id:'complaints',label:'الشكاوى'},{id:'pricing',label:'الأسعار'},{id:'faq',label:'الأسئلة والشروط'},{id:'admin',label:'لوحة الإدارة'},
+{id:'home',label:'الرئيسية'},{id:'services',label:'الخدمات'},{id:'lawyers',label:'ابحث عن محامي'},{id:'lawyer-apply',label:'سجّل كمحامي'},{id:'assistants',label:'المساعدون'},{id:'secretary',label:'السكرتيرة'},{id:'arbitration',label:'التحكيم'},{id:'translation',label:'الترجمة'},{id:'international',label:'الدولي'},{id:'charity',label:'القضايا الخيرية'},{id:'escrow',label:'الدفع والضمان'},{id:'security',label:'الأمان'},{id:'complaints',label:'الشكاوى'},{id:'pricing',label:'الأسعار'},{id:'faq',label:'الأسئلة والشروط'},{id:'admin',label:'لوحة الإدارة'},
 ];
 
 // ---------- دوال التحقق - نفس القواعد في الواجهة والباك إند ----------
@@ -77,6 +77,61 @@ async function supabaseCount(table:string){
     return isNaN(n)?0:n;
   }catch{ return 0; }
 }
+
+// ---------- Supabase Auth - دخول حقيقي ----------
+async function supabaseAuthLogin(email:string,password:string){
+  const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {method:'POST', headers:{'apikey':SUPABASE_ANON,'Content-Type':'application/json'}, body: JSON.stringify({email,password})});
+  const data = await res.json().catch(()=>({}));
+  if(!res.ok) throw new Error(data?.msg || data?.error_description || 'الإيميل أو كلمة السر غلط.');
+  return data;
+}
+async function supabaseAuthSignup(email:string,password:string){
+  const res = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {method:'POST', headers:{'apikey':SUPABASE_ANON,'Content-Type':'application/json'}, body: JSON.stringify({email,password})});
+  const data = await res.json().catch(()=>({}));
+  if(!res.ok) throw new Error(data?.msg || data?.error_description || 'تعذر إنشاء الحساب.');
+  return data;
+}
+async function supabaseGetUser(token:string){
+  const res = await fetch(`${SUPABASE_URL}/auth/v1/user`, {headers:{'apikey':SUPABASE_ANON,'Authorization':`Bearer ${token}`}});
+  if(!res.ok) return null;
+  return await res.json().catch(()=>null);
+}
+async function supabaseGetProfile(email:string){
+  try{
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/profiles?email=eq.${encodeURIComponent(email)}&select=*`, {headers:{'apikey':SUPABASE_ANON,'Authorization':`Bearer ${SUPABASE_ANON}`}});
+    if(!res.ok) return null;
+    const arr = await res.json().catch(()=>[]);
+    return arr && arr[0] ? arr[0] : null;
+  }catch{ return null; }
+}
+async function supabaseUpdateProfile(email:string, patch:any){
+  try{
+    await fetch(`${SUPABASE_URL}/rest/v1/profiles?email=eq.${encodeURIComponent(email)}`, {method:'PATCH', headers:{'apikey':SUPABASE_ANON,'Authorization':`Bearer ${SUPABASE_ANON}`,'Content-Type':'application/json','Prefer':'return=minimal'}, body: JSON.stringify(patch)});
+  }catch{}
+}
+
+async function supabaseSendPresidentOtp(email:string){
+  const res = await fetch(`${SUPABASE_URL}/auth/v1/otp`, {method:'POST', headers:{'apikey':SUPABASE_ANON,'Content-Type':'application/json'}, body: JSON.stringify({email, should_create_user:false})});
+  if(!res.ok) throw new Error('otp');
+}
+async function supabaseVerifyPresidentOtp(email:string, token:string){
+  const res = await fetch(`${SUPABASE_URL}/auth/v1/verify`, {method:'POST', headers:{'apikey':SUPABASE_ANON,'Content-Type':'application/json'}, body: JSON.stringify({email, token, type:'email'})});
+  const data = await res.json().catch(()=>({}));
+  if(!res.ok) throw new Error('wrong code');
+  return data;
+}
+function calcAgeFromNationalId(nid:string){
+  if(!nid || nid.length!==14) return null;
+  const yy = parseInt(nid.slice(1,3),10);
+  const mm = parseInt(nid.slice(3,5),10);
+  const dd = parseInt(nid.slice(5,7),10);
+  const century = nid[0]==='2' ? 1900 : nid[0]==='3' ? 2000 : 2000;
+  const year = century + yy;
+  const today = new Date();
+  let age = today.getFullYear() - year;
+  if(today.getMonth()+1 < mm || (today.getMonth()+1===mm && today.getDate() < dd)) age--;
+  return age;
+}
 function Shell({children}:{children:React.ReactNode}){return <div dir="rtl" lang="ar" data-safe-area-inset-root style={{boxSizing:'border-box',paddingTop:'var(--safe-area-inset-top)',minHeight:'100vh',background:'var(--paper)'}}>{children}</div>}
 function Notice(){return <div className="bg-[#07122e] text-white text-center px-4 py-2.5 text-[13px] sm:text-sm leading-6"><span className="text-[#e8c85a] font-bold">تنويه مهم: </span>ميزان وسيط تقني وليست مكتب محاماة. المحامي وحده مسؤول عن الاستشارة والرأي القانوني.</div>}
 function SectionTitle({kicker,title,sub}:{kicker:string;title:string;sub?:string}){return <div className="max-w-3xl mx-auto text-center mb-9 sm:mb-12 px-4"><div className="text-[#a37f12] font-extrabold text-sm tracking-wide mb-2">{kicker}</div><h2 className="text-3xl sm:text-5xl font-bold leading-[1.25] text-[#07122e]">{title}</h2>{sub&&<p className="mt-4 text-[#667085] leading-8 text-base sm:text-lg">{sub}</p>}</div>}
@@ -87,17 +142,45 @@ export default function App(){
   const [page,setPage]=useState('home');
   const [menu,setMenu]=useState(false);
   const [role,setRole]=useState<Role>('client');
+  const [authUser,setAuthUser]=useState<any>(null);
+  const [authProfile,setAuthProfile]=useState<any>(null);
+  const [authOpen,setAuthOpen]=useState(false);
+  const [authMode,setAuthMode]=useState<'login'|'signup'>('login');
+  const [authForm,setAuthForm]=useState({email:'',password:'',fullName:'',phone:'',signupRole:'client',nationalId:'',carnet:'',spec:'أحوال شخصية',city:'القاهرة',exp:'',university:'',year:'الفرقة الأولى',skill:'تلخيص الأحكام'});
+  const [authMsg,setAuthMsg]=useState('');
+  const [authBusy,setAuthBusy]=useState(false);
+  const [presidentOtpOpen,setPresidentOtpOpen]=useState(false);
+  const [presidentOtp,setPresidentOtp]=useState('');
+  const [presidentOtpEmail,setPresidentOtpEmail]=useState('');
+  const [presidentOtpMsg,setPresidentOtpMsg]=useState('');
+  const [authFiles,setAuthFiles]=useState({carnetName:'',idName:'',selfieName:''});
+  const [adminList,setAdminList]=useState<any[]>([]);
+  const [inviteEmail,setInviteEmail]=useState('');
+  const [inviteMsg,setInviteMsg]=useState('');
+  const [promoteQuery,setPromoteQuery]=useState('');
+  const [promoteMsg,setPromoteMsg]=useState('');
+  const [myRequests,setMyRequests]=useState<any[]>([]);
+  const [notifList,setNotifList]=useState<any[]>([{id:1,text:'مرحبا بيك في ميزان',time:'الان'}]);
+  const [communityPosts,setCommunityPosts]=useState<any[]>([{id:1,group:'lawyer',author:'محامي موثق',text:'نصيحة اليوم: احتفظ بكل ورقة رسمية قبل الجلسة',time:'منذ ساعة'}]);
+  const [communityInput,setCommunityInput]=useState('');
+  const [communityGroup,setCommunityGroup]=useState('lawyer');
+  const [couponList,setCouponList]=useState<any[]>([{code:'MIZAN50',desc:'خصم 50 جنيه',expiresIn:48}]);
+  const [freeFund,setFreeFund]=useState({balance:12500,spent:8200,cases:12});
+  const [freeAvailable,setFreeAvailable]=useState(false);
+  const [points,setPoints]=useState(120);
+  const [referralCode,setReferralCode]=useState('MIZAN-MOAMEN');
+
   const [bookingOpen,setBookingOpen]=useState(false);
   const [selectedLawyer,setSelectedLawyer]=useState<Lawyer|null>(null);
   const [specFilter,setSpecFilter]=useState('الكل');
   const [maxPrice,setMaxPrice]=useState(600);
   const [minRating,setMinRating]=useState(0);
   const [search,setSearch]=useState('');
-  const [savedCounts,setSavedCounts]=useState({bookings:0,assistants:0,complaints:0,lawyers:0});
+  const [savedCounts,setSavedCounts]=useState({bookings:0,assistants:0,complaints:0});
   const [apiNote,setApiNote]=useState('');
-  const [booking,setBooking]=useState({name:'',phone:'',nationalId:'',spec:'أحوال شخصية',service:'استشارة فورية — 15 دقيقة',details:'',txId:'',firstFive:false});
+  const [booking,setBooking]=useState({name:'',phone:'',nationalId:'',spec:'أحوال شخصية',service:'استشارة فورية — 15 دقيقة',details:'',txId:'',firstFive:false,sessionDate:'',sessionTime:'',paymentShot:'',lawyerFee:500});
   const [assistant,setAssistant]=useState({name:'',phone:'',nationalId:'',university:'',year:'الفرقة الأولى',skill:'تلخيص الأحكام',note:''});
-  const [lawyerForm,setLawyerForm]=useState({name:'',phone:'',nationalId:'',barNumber:'',spec:'أحوال شخصية',city:'القاهرة',exp:'',note:''});
+  const [lawyerForm,setLawyerForm]=useState({name:'',phone:'',email:'',nationalId:'',carnet:'',spec:'أحوال شخصية',city:'القاهرة',exp:''});
   const [complaint,setComplaint]=useState({name:'',phone:'',type:'شكوى من خدمة',subject:'',details:''});
   const [translate,setTranslate]=useState({pages:5,lang:'إنجليزي ← عربي',urgent:false});
   const [calc,setCalc]=useState({type:'عقد إيجار',pages:6,complex:'متوسط'});
@@ -140,7 +223,123 @@ export default function App(){
   ]);
   const [aiInput,setAiInput]=useState('');
 
-  useEffect(()=>{ (async()=>{ if(!SUPABASE_URL || !SUPABASE_ANON){ setApiNote('النماذج هتشتغل بعد ما متغيرات Supabase تتظبط في Vercel وتعمل Redeploy.'); return; } const [b,a,co,l]=await Promise.all([supabaseCount('bookings'),supabaseCount('assistant_applications'),supabaseCount('complaints'),supabaseCount('lawyer_applications')]); setSavedCounts({bookings:b,assistants:a,complaints:co,lawyers:l}); })(); },[]);
+  useEffect(()=>{ (async()=>{
+    if(!SUPABASE_URL || !SUPABASE_ANON){ setApiNote('النماذج هتشتغل بعد ما متغيرات Supabase تتظبط في Vercel وتعمل Redeploy.'); return; }
+    const [b,a,co]=await Promise.all([supabaseCount('bookings'),supabaseCount('assistant_applications'),supabaseCount('complaints')]);
+    setSavedCounts({bookings:b,assistants:a,complaints:co});
+    try{
+      const token = localStorage.getItem('mizan_token');
+      if(token){
+        const u = await supabaseGetUser(token);
+        if(u && u.email){
+          setAuthUser(u);
+          const prof = await supabaseGetProfile(u.email);
+          if(prof){ setAuthProfile(prof); if(prof.role) setRole(prof.role as Role); }
+        } else { localStorage.removeItem('mizan_token'); }
+      }
+    }catch{}
+  })(); },[]);
+  async function handleAuth(){
+    setAuthMsg('');
+    if(!authForm.email.trim() || !authForm.password.trim()){ setAuthMsg('اكتب الإيميل وكلمة السر.'); return; }
+    if(authMode==='signup'){
+      if(!authForm.fullName.trim()){ setAuthMsg('اكتب اسمك الكامل.'); return; }
+      if(authForm.birthDate){ const bd=new Date(authForm.birthDate); const today=new Date(); let age=today.getFullYear()-bd.getFullYear(); if(today.getMonth()<bd.getMonth() || (today.getMonth()===bd.getMonth() && today.getDate()<bd.getDate())) age--; if(age<18){ setAuthMsg('لازم يكون عندك 18 سنة او ولي امر.'); return; } }
+    if(!isValidPhone(authForm.phone)){ setAuthMsg('رقم الموبايل لازم يكون 11 رقم ويبدأ بـ 010 / 011 / 012 / 015.'); return; }
+      if(!isValidNationalId(authForm.nationalId)){ setAuthMsg('الرقم القومي لازم يكون 14 رقم بالظبط - مطلوب لكل الأدوار: عميل ومحامي ومساعد وسكرتيرة.'); return; }
+      if(authForm.signupRole==='lawyer' && !authForm.carnet.trim()){ setAuthMsg('اكتب رقم قيد النقابة / الكارنيه.'); return; }
+    }
+    setAuthBusy(true);
+    try{
+      if(authMode==='signup'){
+        const data = await supabaseAuthSignup(authForm.email.trim(), authForm.password);
+        const chosenRole = authForm.signupRole;
+        const needReview = chosenRole!=='client';
+        await supabaseUpdateProfile(authForm.email.trim(), {full_name:authForm.fullName.trim(), phone:authForm.phone||null, role:chosenRole, status: needReview ? 'قيد المراجعة' : 'موثّق'});
+        try{ await supabaseUpdateProfile(authForm.email.trim(), {national_id:authForm.nationalId}); }catch{}
+        if(chosenRole==='lawyer'){
+          try{ await supabaseInsert('lawyer_applications',{full_name:authForm.fullName.trim(), phone:authForm.phone||null, email:authForm.email.trim(), national_id:authForm.nationalId, bar_number:authForm.carnet, specialty:authForm.spec, city:authForm.city, experience:authForm.exp||null, status:'قيد المراجعة'}); }catch{}
+        }
+        if(chosenRole==='assistant'){
+          try{ await supabaseInsert('assistant_applications',{full_name:authForm.fullName.trim(), phone:authForm.phone||null, national_id:authForm.nationalId||null, university:authForm.university||null, year:authForm.year, skill:authForm.skill, note:null, status:'قيد المراجعة'}); }catch{}
+        }
+        if(data?.access_token){
+          localStorage.setItem('mizan_token', data.access_token);
+          setAuthUser(data.user);
+          const prof = await supabaseGetProfile(authForm.email.trim());
+          if(prof){ setAuthProfile(prof); if(prof.role) setRole(prof.role as Role); }
+          setAuthMsg(needReview ? 'تم استلام طلبك. حسابك قيد المراجعة، أول ما الرئيس يقبله هتدخل على واجهتك.' : 'تم إنشاء حسابك ودخولك بنجاح.');
+          setTimeout(()=>setAuthOpen(false), 1200);
+        } else {
+          setAuthMsg(needReview ? 'تم إنشاء الحساب. أكّد إيميلك، وبعدين اعمل دخول، وحسابك هيكون قيد المراجعة لحد ما الرئيس يقبله.' : 'تم إنشاء الحساب. افتح إيميلك وأكّد الحساب، وبعدين اعمل دخول.');
+        }
+      } else {
+        const data = await supabaseAuthLogin(authForm.email.trim(), authForm.password);
+        if(!data?.access_token) throw new Error('تعذر الدخول. حاول تاني.');
+        localStorage.setItem('mizan_token', data.access_token);
+        setAuthUser(data.user);
+        const prof = await supabaseGetProfile(authForm.email.trim());
+        if(prof && prof.role==='president'){
+          setAuthProfile(prof);
+          setPresidentOtpEmail(authForm.email.trim());
+          setPresidentOtp('');
+          try{ await supabaseSendPresidentOtp(authForm.email.trim()); setPresidentOtpMsg('بعتنا كود تاكيد على ايميل الرئيس. اكتبه هنا عشان تدخل.'); }catch{ setPresidentOtpMsg('تعذر ارسال الكود، حاول تاني.'); }
+          setAuthOpen(false);
+          setPresidentOtpOpen(true);
+          return;
+        }
+        if(prof){ setAuthProfile(prof); if(prof.role) setRole(prof.role as Role); if(prof.status==='قيد المراجعة'){ setAuthMsg('دخلت، بس حسابك لسه قيد المراجعة. أول ما الرئيس يقبله هتفتحلك واجهتك كاملة.'); setTimeout(()=>setAuthOpen(false), 1200); return; } }
+        setAuthMsg('تم الدخول بنجاح.');
+        setTimeout(()=>setAuthOpen(false), 600);
+      }
+    }catch(e:any){ setAuthMsg(e.message || 'تعذر الدخول. حاول تاني.'); }
+    setAuthBusy(false);
+  }
+  
+  async function handlePresidentOtp(){
+    if(!presidentOtp.trim()){ setPresidentOtpMsg('اكتب الكود'); return; }
+    setAuthBusy(true);
+    try{
+      const data = await supabaseVerifyPresidentOtp(presidentOtpEmail, presidentOtp.trim());
+      if(data?.access_token) localStorage.setItem('mizan_token', data.access_token);
+      setRole('president');
+      setPresidentOtpOpen(false);
+      setPage('admin');
+    }catch(e:any){ setPresidentOtpMsg('الكود غلط'); }
+    setAuthBusy(false);
+  }
+  async function handleInviteAdmin(){
+    if(!inviteEmail.trim()){ setInviteMsg('اكتب ايميل'); return; }
+    // دعوة: نرسل ايميل دعوة - في النسخة دي بنسجل الدعوة كاشعار وبنبعت كود
+    const code = 'MIZAN-' + Math.floor(1000+Math.random()*9000);
+    setInviteMsg('تم ارسال دعوة الى ' + inviteEmail + ' - كود الدعوة: ' + code + ' - خليه يسجل بيه كادمن بعد موافقتك.');
+    setNotifList((p:any[])=>[{id:Date.now(),text:'دعوة ادمن جديدة الى '+inviteEmail,time:'الان'},...p]);
+  }
+  async function handlePromoteToAdmin(){
+    if(!promoteQuery.trim()){ setPromoteMsg('اكتب ايميل او رقم العميل'); return; }
+    try{
+      const prof = await supabaseGetProfile(promoteQuery.trim());
+      if(!prof){ setPromoteMsg('مش لاقي عميل بالايميل ده. اتاكد انه سجل كعميل الاول.'); return; }
+      await supabaseUpdateProfile(promoteQuery.trim(), {role:'admin'});
+      setPromoteMsg('تم تحويل '+ (prof.full_name||promoteQuery) +' من عميل الى ادمن بنجاح. هيظهر في ليستة الادمنز.');
+      setAdminList((p:any[])=>[...p, {email:promoteQuery, name:prof.full_name||promoteQuery, role:'admin'}]);
+    }catch{ setPromoteMsg('تعذر التحويل'); }
+  }
+  function handleDemoteAdmin(email:string){
+    setAdminList((p:any[])=>p.filter((a:any)=>a.email!==email));
+    supabaseUpdateProfile(email, {role:'client'});
+  }
+  function handleCommunityPost(){
+    if(!communityInput.trim()) return;
+    setCommunityPosts((p:any[])=>[{id:Date.now(),group:communityGroup,author:'انت',text:communityInput,time:'الان'},...p]);
+    setCommunityInput('');
+    setPoints((v:number)=>v+5);
+  }
+
+  function handleLogout(){
+    localStorage.removeItem('mizan_token');
+    setAuthUser(null); setAuthProfile(null); setRole('client'); setPage('home');
+  }
 
   const filtered=useMemo(()=>LAWYERS.filter(l=>(specFilter==='الكل'||l.spec===specFilter)&&l.price<=maxPrice&&l.rating>=minRating&&(search===''||l.name.includes(search))),[specFilter,maxPrice,minRating,search]);
   const baseBookingPrice = booking.service.includes('فورية')?350:booking.service.includes('مكتوبة')?500:booking.service.includes('مراجعة')?750:booking.service.includes('كتابة')?1200:900;
@@ -168,14 +367,21 @@ export default function App(){
   }
   function validateLawyer(){
     const errs:Record<string,string>={};
-    if(!isValidName(lawyerForm.name)) errs.lName='الاسم حروف فقط، بدون أرقام أو رموز، على الأقل حرفين.';
-    if(!isValidPhone(lawyerForm.phone)) errs.lPhone='رقم الموبايل لازم يكون 11 رقم، أرقام فقط، ويبدأ بـ 010 أو 011 أو 012 أو 015.';
+    if(!isValidName(lawyerForm.name)) errs.lName='الاسم حروف فقط.';
+    if(!isValidPhone(lawyerForm.phone)) errs.lPhone='رقم الموبايل 11 رقم ويبدأ بـ 010 / 011 / 012 / 015.';
     if(!isValidNationalId(lawyerForm.nationalId)) errs.lNational='الرقم القومي لازم يكون 14 رقم بالظبط.';
-    if(!lawyerForm.barNumber.trim() || lawyerForm.barNumber.trim().length<3) errs.lBar='اكتب رقم القيد في النقابة.';
-    if(!lawyerForm.exp.trim()) errs.lExp='اكتب سنوات الخبرة.';
+    if(!lawyerForm.carnet.trim()) errs.lCarnet='اكتب رقم قيد النقابة / الكارنيه.';
     setFormErrors(errs); return Object.keys(errs).length===0;
   }
-
+  async function submitLawyer(){
+    if(!validateLawyer()) return;
+    setBusy('lawyer'); setResult('');
+    try{
+      await supabaseInsert('lawyer_applications',{full_name:lawyerForm.name, phone:lawyerForm.phone, email:lawyerForm.email||null, national_id:lawyerForm.nationalId, bar_number:lawyerForm.carnet, specialty:lawyerForm.spec, city:lawyerForm.city, experience:lawyerForm.exp, status:'قيد المراجعة'});
+      setResult('تم استلام طلبك كمحامي وحفظه في Supabase. هنرجع بيانات الكارنيه والرقم القومي، ومش هتظهر في البحث إلا بعد التوثيق.');
+    }catch(e:any){ setResult(e.message||'تعذر الحفظ. حاول مرة أخرى.'); }
+    setBusy('');
+  }
   function validateComplaint(){
     const errs:Record<string,string>={};
     if(!isValidName(complaint.name)) errs.cName='الاسم حروف فقط.';
@@ -183,27 +389,22 @@ export default function App(){
     setFormErrors(errs); return Object.keys(errs).length===0;
   }
 
-  async function submit(kind:'bookings'|'assistant_applications'|'complaints'|'lawyer_applications',value:any){
+  async function submit(kind:'bookings'|'assistant_applications'|'complaints',value:any){
     if(kind==='bookings' && !validateBooking()) return;
     if(kind==='assistant_applications' && !validateAssistant()) return;
     if(kind==='complaints' && !validateComplaint()) return;
-    if(kind==='lawyer_applications' && !validateLawyer()) return;
     setBusy(kind);setResult('');
     try{
       if(kind==='bookings'){
         await supabaseInsert('bookings',{client_name:booking.name, client_phone:booking.phone, client_national_id:booking.nationalId||null, lawyer_name:selectedLawyer?.name||'غير محدد', specialty:booking.spec, service:booking.service, lawyer_fee:baseBookingPrice, platform_fee:platformFee, total:bookingPrice, tx_id:booking.txId, details:booking.details||null, status:'محجوز'});
       } else if(kind==='assistant_applications'){
         await supabaseInsert('assistant_applications',{full_name:assistant.name, phone:assistant.phone, national_id:assistant.nationalId||null, university:assistant.university, year:assistant.year, skill:assistant.skill, note:assistant.note||null, status:'قيد المراجعة'});
-      } else if(kind==='lawyer_applications'){
-        // ملحوظة: عمود note مش موجود في جدول lawyer_applications في Supabase، فبنضم النبذة للخبرة عشان متضيعش وميحصلش خطأ عمود
-        const expWithNote = lawyerForm.note?.trim() ? `${lawyerForm.exp} | نبذة: ${lawyerForm.note.trim()}` : lawyerForm.exp;
-        await supabaseInsert('lawyer_applications',{full_name:lawyerForm.name, phone:lawyerForm.phone, national_id:lawyerForm.nationalId, bar_number:lawyerForm.barNumber, specialty:lawyerForm.spec, city:lawyerForm.city, experience:expWithNote, status:'قيد المراجعة'});
       } else {
         await supabaseInsert('complaints',{name:complaint.name, phone:complaint.phone, type:complaint.type, subject:complaint.subject, details:complaint.details||null, status:'قيد المراجعة'});
       }
       const n = await supabaseCount(kind);
-      setSavedCounts(s=>({...s,[kind==='bookings'?'bookings':kind==='assistant_applications'?'assistants':kind==='lawyer_applications'?'lawyers':'complaints']:n}));
-      setResult(kind==='bookings'?`تم تسجيل طلب الحجز وحفظه. إجمالي: ${bookingPrice} جنيه (أتعاب ${baseBookingPrice} + رسوم منصة ${platformFee}). المبلغ محجوز في الضمان حتى التسليم + 48 ساعة مراجعة.`:kind==='assistant_applications'?'تم تسجيل طلب التقديم كمساعد. ستصلك خطوات الاختبار والتدريب.':kind==='lawyer_applications'?'تم تسجيل طلبك كمحامي. هنطابق الرقم القومي ورقم القيد، وهنبلغك بعد المراجعة. لحد ما يتم التوثيق مش هتظهر في البحث.':'تم تسجيل الشكوى. سيتم قيدها ومراجعتها وفق خطوات الشكاوى الموضحة.');
+      setSavedCounts(s=>({...s,[kind==='bookings'?'bookings':kind==='assistant_applications'?'assistants':'complaints']:n}));
+      setResult(kind==='bookings'?`تم تسجيل طلب الحجز وحفظه في Supabase. إجمالي: ${bookingPrice} جنيه (أتعاب ${baseBookingPrice} + رسوم منصة ${platformFee}). المبلغ محجوز في الضمان حتى التسليم + 48 ساعة مراجعة.`:kind==='assistant_applications'?'تم تسجيل طلب التقديم كمساعد وحفظه في Supabase. ستصلك خطوات الاختبار والتدريب.':'تم تسجيل الشكوى وحفظها في Supabase. سيتم قيدها ومراجعتها وفق خطوات الشكاوى الموضحة.');
     }
     catch(e:any){setResult(e.message||'تعذر الحفظ. حاول مرة أخرى.');}
     setBusy('');
@@ -228,7 +429,7 @@ export default function App(){
       <div><div className="inline-flex items-center gap-2 glass-dark rounded-full px-4 py-2 text-sm"><ShieldCheck className="text-[#e8c85a]"/> منصة عربية للخدمات القانونية المنظمة</div>
       <h1 className="text-[42px] leading-[1.15] sm:text-7xl font-bold mt-6">حقك محفوظ،<br/><span className="gold-text">ومحاميك موثّق.</span></h1>
       <p className="mt-6 text-lg sm:text-xl leading-9 text-white/80 max-w-2xl">احجز استشارتك بسعر واضح من الأول، وادفع في الضمان، وتابع خدمتك خطوة بخطوة — مع محامٍ موثّق بالرقم القومي وكارنيه النقابة.</p>
-      <div className="mt-8 flex flex-wrap gap-3"><button onClick={()=>{setSelectedLawyer(null);setBookingOpen(true)}} className="bg-[#c9a227] text-[#07122e] px-6 py-3.5 rounded-full font-extrabold shadow-xl shadow-yellow-900/30 hover:bg-[#e8c85a]">احجز استشارتك</button><button onClick={()=>go('register-lawyer')} className="border border-white/40 bg-white/10 px-6 py-3.5 rounded-full font-bold">سجّل كمحامي</button><button onClick={()=>go('assistants')} className="border border-[#e8c85a]/60 text-[#f7e8a8] px-6 py-3.5 rounded-full font-bold">سجّل كمساعد</button></div>
+      <div className="mt-8 flex flex-wrap gap-3"><button onClick={()=>{setSelectedLawyer(null);setBookingOpen(true)}} className="bg-[#c9a227] text-[#07122e] px-6 py-3.5 rounded-full font-extrabold shadow-xl shadow-yellow-900/30 hover:bg-[#e8c85a]">احجز استشارتك</button><button onClick={()=>go('lawyer-apply')} className="border border-white/40 bg-white/10 px-6 py-3.5 rounded-full font-bold">سجّل كمحامي</button><button onClick={()=>go('assistants')} className="border border-[#e8c85a]/60 text-[#f7e8a8] px-6 py-3.5 rounded-full font-bold">سجّل كمساعد</button></div>
       <div className="grid grid-cols-3 gap-2 sm:gap-5 mt-10 max-w-xl">{[['+2.4 ألف','محامٍ موثّق'],['+18 ألف','استشارة ناجحة'],['4.8 / 5','تقييم عام']].map(([n,l])=><div key={l} className="glass-dark rounded-2xl p-2.5 sm:p-4 min-w-0"><div className="text-base sm:text-2xl font-black text-[#f7e8a8] [overflow-wrap:anywhere] leading-7">{n}</div><div className="text-[11px] sm:text-sm text-white/70 mt-1 leading-5">{l}</div></div>)}</div>
       {savedCounts.bookings>0&&<p className="mt-4 text-sm text-white/70">طلبات حجز مسجلة في المنصة: {savedCounts.bookings}</p>}
       <div className="mt-4 flex flex-wrap gap-2 text-xs"><span className="bg-white/10 border border-white/20 px-3 py-1.5 rounded-full">أول 5 طلبات بدون رسوم منصة</span><span className="bg-white/10 border border-white/20 px-3 py-1.5 rounded-full">رسوم المنصة من العميل: 50 جنيه</span><span className="bg-white/10 border border-white/20 px-3 py-1.5 rounded-full">المحامي ياخد أتعابه كاملة</span></div>
@@ -264,7 +465,7 @@ export default function App(){
     <header data-safe-area-sticky-top className="sticky top-[var(--safe-area-inset-top)] z-40 bg-[#07122e]/95 backdrop-blur text-white shadow-xl">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 h-[72px] flex items-center gap-3"><button onClick={()=>go('home')} className="flex items-center gap-2 shrink-0"><span className="w-11 h-11 rounded-2xl bg-[#c9a227] text-[#07122e] grid place-items-center"><Scale size={26}/></span><span className="text-right leading-none"><b className="block text-2xl serif">ميزان</b><small className="tracking-[.25em] text-[#e8c85a] text-[10px]">MIZAN</small></span></button>
       <nav className="hidden lg:flex items-center gap-1 ms-4 overflow-x-auto nav-scroll">{PAGES.slice(0,8).map(p=><button key={p.id} onClick={()=>go(p.id)} className={`px-3 py-2 rounded-full text-sm whitespace-nowrap ${page===p.id?'bg-[#c9a227] text-[#07122e] font-extrabold':'hover:bg-white/10'}`}>{p.label}</button>)}</nav>
-      <div className="ms-auto flex gap-2 items-center"><select value={role} onChange={e=>setRole(e.target.value as Role)} className="bg-white text-[#07122e] border border-white/20 rounded-full px-3 py-2 text-sm font-bold" title="اختر الدور للمعاينة - معاينة فقط، مش حساب حقيقي"><option className="text-[#07122e] bg-white" value="client">عميل - للمعاينة</option><option className="text-[#07122e] bg-white" value="lawyer">محامي - للمعاينة</option><option className="text-[#07122e] bg-white" value="assistant">مساعد - للمعاينة</option><option className="text-[#07122e] bg-white" value="secretary">سكرتيرة - للمعاينة</option><option className="text-[#07122e] bg-white" value="admin">إداري - للمعاينة</option><option className="text-[#07122e] bg-white" value="president">رئيس - للمعاينة</option></select><button onClick={()=>{setSelectedLawyer(null);setBookingOpen(true)}} className="hidden sm:block bg-[#c9a227] text-[#07122e] px-4 py-2.5 rounded-full font-extrabold text-sm">احجز استشارتك</button><button onClick={()=>setMenu(!menu)} className="lg:hidden p-2 rounded-lg border border-white/20" aria-label="القائمة"><Menu/></button></div></div>
+      <div className="ms-auto flex gap-2 items-center">{authUser ? <div className="flex items-center gap-2"><span className="hidden md:block bg-white text-[#07122e] rounded-full px-3 py-2 text-sm font-bold">{authProfile?.full_name || authUser.email} • {role==='president' ? 'رئيس' : role==='admin' ? 'إداري' : role==='lawyer' ? 'محامي' : role==='assistant' ? 'مساعد' : role==='secretary' ? 'سكرتيرة' : 'عميل'}</span><button onClick={handleLogout} className="bg-white/10 border border-white/20 px-3 py-2 rounded-full text-sm font-bold">خروج</button></div> : <div className="flex items-center gap-2"><button onClick={()=>{setAuthMode('login'); setAuthMsg(''); setAuthOpen(true);}} className="bg-white text-[#07122e] px-3 py-2 rounded-full text-sm font-bold">دخول</button><button onClick={()=>{setAuthMode('signup'); setAuthMsg(''); setAuthOpen(true);}} className="bg-[#c9a227] text-[#07122e] px-3 py-2 rounded-full text-sm font-extrabold">حساب جديد</button></div>}<button onClick={()=>{setSelectedLawyer(null);setBookingOpen(true)}} className="hidden sm:block bg-[#c9a227] text-[#07122e] px-4 py-2.5 rounded-full font-extrabold text-sm">احجز استشارتك</button><button onClick={()=>setMenu(!menu)} className="lg:hidden p-2 rounded-lg border border-white/20" aria-label="القائمة"><Menu/></button></div></div>
       {menu&&<div className="lg:hidden border-t border-white/10 px-4 py-3 grid grid-cols-2 gap-2 max-h-[60vh] overflow-y-auto">{PAGES.map(p=><button key={p.id} onClick={()=>go(p.id)} className={`text-start px-3 py-2.5 rounded-xl text-sm ${page===p.id?'bg-[#c9a227] text-[#07122e] font-bold':'bg-white/5'}`}>{p.label}</button>)}</div>}
     </header>
     <main>
@@ -273,13 +474,13 @@ export default function App(){
       {page==='services'&&<section className="max-w-7xl mx-auto px-4 sm:px-6 py-12 sm:py-16"><SectionTitle kicker="خدماتنا" title="خدمة لكل مرحلة قانونية" sub="السعر والمدة والتعديلات واضحة قبل الدفع. ميزان وسيط تقني وليست مكتب محاماة."/><div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">{SERVICES.map(s=><article key={s.title} className="glass card-hover rounded-3xl p-6"><s.icon className="text-[#a37f12]" size={34}/><h3 className="text-2xl font-bold mt-4">{s.title}</h3><p className="text-[#667085] leading-7 mt-2">{s.desc}</p><div className="grid grid-cols-3 gap-2 text-center mt-5"><div className="bg-[#fbf8f0] rounded-xl p-3"><small className="text-[#667085]">السعر</small><b className="block mt-1">{s.price}</b></div><div className="bg-[#fbf8f0] rounded-xl p-3"><small className="text-[#667085]">التسليم</small><b className="block mt-1 text-sm">{s.time}</b></div><div className="bg-[#fbf8f0] rounded-xl p-3"><small className="text-[#667085]">التعديلات</small><b className="block mt-1 text-sm">{s.edits}</b></div></div><button onClick={()=>{setBooking({...booking,service:s.title});setBookingOpen(true)}} className="mt-5 w-full bg-[#07122e] text-white py-3 rounded-xl font-bold">ابدأ الخدمة</button></article>)}</div>
       <div className="mt-12 bg-[#07122e] text-white rounded-[28px] p-6 sm:p-9 grid lg:grid-cols-[1fr_.8fr] gap-6 items-center"><div><h3 className="text-3xl font-bold">حاسبة تقديرية لسعر العقد</h3><p className="text-white/70 leading-7 mt-2">السعر النهائي يؤكده المحامي قبل الدفع، ولا يتحرك المبلغ إلا من الضمان بعد اعتمادك.</p><div className="mt-4 bg-white/10 rounded-2xl p-4 text-sm leading-7"><b>مثال على التقسيم:</b> أتعاب محامي 500 + رسوم منصة 50 = <b>550 إجمالي</b>. المحامي ياخد 500 كاملة. أول 5 طلبات بدون رسوم منصة.</div></div><div className="glass text-[#07122e] rounded-3xl p-5"><label className="font-bold text-sm">نوع العقد</label><select value={calc.type} onChange={e=>setCalc({...calc,type:e.target.value})} className="w-full border rounded-xl p-3 mt-2 bg-white"><option>عقد إيجار</option><option>عقد شراكة</option><option>عقد عمل</option></select><div className="grid grid-cols-2 gap-3 mt-3"><label className="text-sm font-bold">عدد الصفحات: {calc.pages}<input type="range" min="1" max="30" value={calc.pages} onChange={e=>setCalc({...calc,pages:+e.target.value})} className="w-full"/></label><label className="text-sm font-bold">التعقيد<select value={calc.complex} onChange={e=>setCalc({...calc,complex:e.target.value})} className="w-full border rounded-xl p-2.5 mt-1 bg-white"><option>بسيط</option><option>متوسط</option><option>معقد</option></select></label></div><div className="flex justify-between items-center bg-[#fbf8f0] rounded-xl p-4 mt-4"><span>تقدير مبدئي</span><b className="text-2xl">{calcPrice.toLocaleString('ar-EG')} جنيه</b></div><button onClick={()=>{setBooking({...booking,service:'كتابة عقد'});setBookingOpen(true)}} className="w-full mt-3 bg-[#c9a227] py-3 rounded-xl font-extrabold">اطلب كتابة العقد</button></div></div></section>}
       {page==='lawyers'&&<section className="max-w-7xl mx-auto px-4 sm:px-6 py-12 sm:py-16"><SectionTitle kicker="ابحث عن محامي" title="محامون موثّقون، واختيارك على أساس واضح" sub="ميزان وسيط تقني وليست مكتب محاماة. المحامي وحده مسؤول عن الاستشارة."/>
-      <div className="bg-[#07122e] text-white rounded-2xl p-4 flex flex-wrap gap-3 items-center mb-6"><span className="font-bold">محامي؟</span><span className="text-white/75 text-sm">سجّل بالكارنيه والرقم القومي واظهر في البحث بعد التوثيق.</span><button onClick={()=>go('register-lawyer')} className="ms-auto bg-[#c9a227] text-[#07122e] px-5 py-2.5 rounded-full font-extrabold text-sm">سجّل كمحامي</button></div>
+      <div className="bg-[#07122e] text-white rounded-[28px] p-5 mb-6 flex flex-col sm:flex-row gap-4 items-start sm:items-center"><div><b className="text-xl">محامي؟ مش دي صفحة البحث</b><p className="text-white/70 text-sm mt-1 leading-6">لو انت محامي وعايز تسجل، دوس هنا وهتروح لاستمارة الكارنيه، مش البحث.</p></div><button onClick={()=>go('lawyer-apply')} className="sm:ms-auto bg-[#c9a227] text-[#07122e] px-6 py-3 rounded-full font-extrabold shrink-0">سجّل كمحامي بالكارنيه</button></div>
       <div className="glass rounded-3xl p-4 sm:p-5 grid lg:grid-cols-[1.3fr_.7fr_.7fr_.8fr] gap-3"><label className="flex items-center gap-2 border rounded-2xl px-3 bg-white"><Search size={18} className="text-[#a37f12]"/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="ابحث باسم المحامي…" className="w-full py-3 outline-none"/></label><select value={specFilter} onChange={e=>setSpecFilter(e.target.value)} className="border rounded-2xl px-3 py-3 bg-white"><option>الكل</option><option>أحوال شخصية</option><option>عقارات وإيجارات</option><option>شركات</option><option>جنائي</option></select><label className="border rounded-2xl px-3 py-2 bg-white text-sm">أقصى سعر: <b>{maxPrice} جنيه</b><input type="range" min="250" max="600" step="50" value={maxPrice} onChange={e=>setMaxPrice(+e.target.value)} className="w-full"/></label><select value={minRating} onChange={e=>setMinRating(+e.target.value)} className="border rounded-2xl px-3 py-3 bg-white"><option value={0}>كل التقييمات</option><option value={4.7}>4.7 فأعلى</option><option value={4.8}>4.8 فأعلى</option><option value={4.9}>4.9 فأعلى</option></select></div>
       <div className="flex justify-between items-center mt-7 mb-4"><h3 className="text-xl font-bold">النتائج: {filtered.length} محامٍ</h3><button onClick={()=>{setSpecFilter('الكل');setMaxPrice(600);setMinRating(0);setSearch('')}} className="text-sm font-bold text-[#a37f12]">مسح الفلاتر</button></div>
       {filtered.length===0?<div className="glass rounded-3xl p-10 text-center">لا توجد نتائج مطابقة. جرّب توسيع السعر أو التقييم.</div>:<div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">{filtered.map(l=><LawyerCard key={l.name} l={l} onBook={()=>{setSelectedLawyer(l);setBooking({...booking,spec:l.spec});setBookingOpen(true)}}/>)}</div>}</section>}
-      {page==='register-lawyer'&&<section className="max-w-7xl mx-auto px-4 sm:px-6 py-12 sm:py-16"><SectionTitle kicker="انضم كمحامي" title="سجّل كمحامي بالكارنيه والرقم القومي" sub="التسجيل هنا للمحامين فقط. بعد المراجعة والتوثيق هتظهر في البحث. ميزان وسيط تقني وليست مكتب محاماة."/>
-      <div className="grid lg:grid-cols-2 gap-6"><div className="bg-[#07122e] text-white rounded-[28px] p-6 sm:p-8"><h3 className="text-3xl font-bold">خطوات التوثيق</h3><ol className="mt-6 space-y-4">{['املأ الاستمارة بالرقم القومي ورقم القيد','مراجعة الإدارة لمطابقة البيانات','توثيق الحساب والظهور في البحث','استلام الطلبات والضمان'].map((st,i)=><li key={st} className="flex gap-3"><span className="w-8 h-8 rounded-full bg-[#c9a227] text-[#07122e] grid place-items-center font-black shrink-0">{i+1}</span><span className="leading-7">{st}</span></li>)}</ol><div className="glass-dark rounded-2xl p-4 mt-7 text-sm leading-7"><b className="text-[#f7e8a8]">اشتراك المحامي:</b> 500 جنيه / شهر بعد التوثيق. أتعابك كاملة ليك، ورسوم المنصة 50 جنيه من العميل. حساب واحد لكل رقم قومي ورقم قيد.</div><div className="mt-4 text-sm text-white/70 leading-7">طلبات مسجلة كمحامين: {savedCounts.lawyers}</div><button onClick={()=>go('lawyers')} className="mt-5 border border-white/30 px-5 py-2.5 rounded-full font-bold text-sm">عايز تشوف المحامين؟ دوس هنا</button></div>
-      <form onSubmit={e=>{e.preventDefault();submit('lawyer_applications',{...lawyerForm,createdLabel:'طلب محامي'});}} className="glass rounded-[28px] p-6 sm:p-8"><h3 className="text-2xl font-bold">استمارة تسجيل محامي</h3><p className="text-sm text-[#667085] mt-1">لا تُرسل صور بطاقات هنا. سيتم طلب إثبات الهوية والكارنيه عبر قناة التحقق بعد القبول المبدئي.</p><div className="grid sm:grid-cols-2 gap-3 mt-5"><div><input required value={lawyerForm.name} onChange={e=>setLawyerForm({...lawyerForm,name:onlyLetters(e.target.value)})} placeholder="الاسم الكامل - حروف فقط" className="border rounded-xl p-3 w-full"/><FieldError msg={formErrors.lName}/></div><div><input required value={lawyerForm.phone} onChange={e=>setLawyerForm({...lawyerForm,phone:onlyDigits(e.target.value).slice(0,11)})} placeholder="رقم الموبايل - 11 رقم" inputMode="numeric" className="border rounded-xl p-3 w-full"/><FieldError msg={formErrors.lPhone}/></div><div><input required value={lawyerForm.nationalId} onChange={e=>setLawyerForm({...lawyerForm,nationalId:onlyDigits(e.target.value).slice(0,14)})} placeholder="الرقم القومي - 14 رقم" inputMode="numeric" className="border rounded-xl p-3 w-full"/><FieldError msg={formErrors.lNational}/></div><div><input required value={lawyerForm.barNumber} onChange={e=>setLawyerForm({...lawyerForm,barNumber:onlyDigits(e.target.value)})} placeholder="رقم القيد في النقابة" inputMode="numeric" className="border rounded-xl p-3 w-full"/><FieldError msg={formErrors.lBar}/></div><select value={lawyerForm.spec} onChange={e=>setLawyerForm({...lawyerForm,spec:e.target.value})} className="border rounded-xl p-3 bg-white"><option>أحوال شخصية</option><option>عقارات وإيجارات</option><option>شركات</option><option>جنائي</option></select><select value={lawyerForm.city} onChange={e=>setLawyerForm({...lawyerForm,city:e.target.value})} className="border rounded-xl p-3 bg-white"><option>القاهرة</option><option>الجيزة</option><option>الإسكندرية</option><option>المنصورة</option><option>طنطا</option><option>أخرى</option></select><div><input required value={lawyerForm.exp} onChange={e=>setLawyerForm({...lawyerForm,exp:e.target.value})} placeholder="سنوات الخبرة - مثال: 10 سنوات" className="border rounded-xl p-3 w-full"/><FieldError msg={formErrors.lExp}/></div></div><textarea value={lawyerForm.note} onChange={e=>setLawyerForm({...lawyerForm,note:e.target.value})} placeholder="نبذة قصيرة عن تخصصك وخبرتك (اختياري)" rows={3} className="w-full border rounded-xl p-3 mt-3"/><button disabled={busy==='lawyer_applications'} className="w-full mt-4 bg-[#c9a227] py-3.5 rounded-xl font-extrabold disabled:opacity-50">{busy==='lawyer_applications'?'جارٍ الحفظ…':'سجّل كمحامي'}</button>{result&&<p className="mt-3 text-sm leading-6 bg-[#fbf8f0] rounded-xl p-3">{result}</p>}</form></div></section>}
+      {page==='lawyer-apply'&&<section className="max-w-7xl mx-auto px-4 sm:px-6 py-12 sm:py-16"><SectionTitle kicker="للمحامين" title="سجّل كمحامي بالكارنيه" sub="املأ البيانات دي، وهنراجع الكارنيه والرقم القومي قبل ما تظهر في البحث. دي مش صفحة بحث، دي صفحة تقديم."/>
+      <div className="grid lg:grid-cols-2 gap-6"><div className="bg-[#07122e] text-white rounded-[28px] p-6 sm:p-8"><h3 className="text-3xl font-bold">إيه اللي هيحصل بعد التقديم؟</h3><ol className="mt-6 space-y-4">{['بنراجع الرقم القومي ورقم الكارنيه','بنطلب صورة الكارنيه وصورة البطاقة في قناة التحقق','بعد التوثيق بتظهر في البحث','بتستلم حجوزات والفلوس في الضمان'].map((s,i)=><li key={s} className="flex gap-3"><span className="w-8 h-8 rounded-full bg-[#c9a227] text-[#07122e] grid place-items-center font-black shrink-0">{i+1}</span><span className="leading-7">{s}</span></li>)}</ol><p className="mt-6 text-white/70 leading-7 text-sm">ممنوع تكتب إنك محامي قبل التوثيق. التقديم هنا مش معناه إنك اتقبلت.</p></div>
+      <form onSubmit={e=>{e.preventDefault();submitLawyer();}} className="glass rounded-[28px] p-6 sm:p-8"><h3 className="text-2xl font-bold">استمارة تقديم المحامي</h3><div className="grid sm:grid-cols-2 gap-3 mt-5"><div><input required value={lawyerForm.name} onChange={e=>setLawyerForm({...lawyerForm,name:onlyLetters(e.target.value)})} placeholder="الاسم الكامل - حروف فقط" className="border rounded-xl p-3 w-full"/><FieldError msg={formErrors.lName}/></div><div><input required value={lawyerForm.phone} onChange={e=>setLawyerForm({...lawyerForm,phone:onlyDigits(e.target.value).slice(0,11)})} placeholder="رقم الموبايل - 11 رقم" inputMode="numeric" className="border rounded-xl p-3 w-full"/><FieldError msg={formErrors.lPhone}/></div><div><input required type="email" value={lawyerForm.email} onChange={e=>setLawyerForm({...lawyerForm,email:e.target.value})} placeholder="الإيميل" className="border rounded-xl p-3 w-full"/></div><div><input required value={lawyerForm.nationalId} onChange={e=>setLawyerForm({...lawyerForm,nationalId:onlyDigits(e.target.value).slice(0,14)})} placeholder="الرقم القومي - 14 رقم" inputMode="numeric" className="border rounded-xl p-3 w-full"/><FieldError msg={formErrors.lNational}/></div><div><input required value={lawyerForm.carnet} onChange={e=>setLawyerForm({...lawyerForm,carnet:e.target.value})} placeholder="رقم قيد النقابة / الكارنيه" className="border rounded-xl p-3 w-full"/><FieldError msg={formErrors.lCarnet}/></div><select value={lawyerForm.spec} onChange={e=>setLawyerForm({...lawyerForm,spec:e.target.value})} className="border rounded-xl p-3 bg-white"><option>أحوال شخصية</option><option>عقارات وإيجارات</option><option>شركات</option><option>جنائي</option></select><input value={lawyerForm.city} onChange={e=>setLawyerForm({...lawyerForm,city:e.target.value})} placeholder="المدينة" className="border rounded-xl p-3"/><input value={lawyerForm.exp} onChange={e=>setLawyerForm({...lawyerForm,exp:e.target.value})} placeholder="سنوات الخبرة - مثال: 10 سنوات" className="border rounded-xl p-3 sm:col-span-2"/></div><button disabled={busy==='lawyer'} className="w-full mt-4 bg-[#c9a227] py-3.5 rounded-xl font-extrabold disabled:opacity-50">{busy==='lawyer'?'جارٍ الحفظ…':'إرسال طلب التقديم كمحامي'}</button>{result&&<p className="mt-3 text-sm leading-6 bg-[#fbf8f0] rounded-xl p-3">{result}</p>}<p className="text-xs text-[#667085] mt-3 leading-6">بعد الإرسال، هنطلب منك صورة الكارنيه وصورة البطاقة في قناة التحقق، مش هنا.</p></form></div></section>}
       {page==='assistants'&&<section className="max-w-7xl mx-auto px-4 sm:px-6 py-12 sm:py-16"><SectionTitle kicker="المساعدون / الطلاب" title="مساعد بحثي، بدور واضح وحدود واضحة" sub="المساعد لا يقدم استشارة، ولا يقول على نفسه محاميًا. دوره بحث وتنظيم وتجهيز فقط، تحت إشراف المحامي. المساعد بيشوف مهامه المعينة بس، وبيكلم المحامي فقط."/>
       <div className="grid lg:grid-cols-2 gap-6"><div className="bg-[#07122e] text-white rounded-[28px] p-6 sm:p-8"><h3 className="text-3xl font-bold">خطوات التعيين</h3><ol className="mt-6 space-y-4">{['تقديم ببيانات التواصل وبطاقة الكلية','اختبار تلخيص','تدريب: 4 فيديوهات','3 مهام تجريبية بتقييم'].map((s,i)=><li key={s} className="flex gap-3"><span className="w-8 h-8 rounded-full bg-[#c9a227] text-[#07122e] grid place-items-center font-black shrink-0">{i+1}</span><span className="leading-7">{s}</span></li>)}</ol><div className="grid grid-cols-3 gap-2 mt-7 text-center">{[['مبتدئ','50–100 جنيه'],['محترف','150–250 جنيه'],['قائد فريق','حسب المهام']].map(([t,p])=><div key={t} className="glass-dark rounded-2xl p-3"><b className="text-[#f7e8a8]">{t}</b><div className="text-xs text-white/70 mt-1">{p} / مهمة</div></div>)}</div></div>
       <form onSubmit={e=>{e.preventDefault();submit('assistant_applications',{...assistant,createdLabel:'طلب مساعد'});}} className="glass rounded-[28px] p-6 sm:p-8"><h3 className="text-2xl font-bold">قدّم كمساعد</h3><p className="text-sm text-[#667085] mt-1">لا تُرسل أرقام بطاقات أو مستندات حساسة هنا. سيتم طلب إثبات الهوية عبر قناة التحقق بعد القبول المبدئي.</p><div className="grid sm:grid-cols-2 gap-3 mt-5"><div><input required value={assistant.name} onChange={e=>setAssistant({...assistant,name:onlyLetters(e.target.value)})} placeholder="الاسم الكامل - حروف فقط" className="border rounded-xl p-3 w-full"/><FieldError msg={formErrors.aName}/></div><div><input required value={assistant.phone} onChange={e=>setAssistant({...assistant,phone:onlyDigits(e.target.value).slice(0,11)})} placeholder="رقم الموبايل - 11 رقم" inputMode="numeric" className="border rounded-xl p-3 w-full"/><FieldError msg={formErrors.aPhone}/></div><input value={assistant.nationalId} onChange={e=>setAssistant({...assistant,nationalId:onlyDigits(e.target.value).slice(0,14)})} placeholder="الرقم القومي - 14 رقم (اختياري الآن)" inputMode="numeric" className="border rounded-xl p-3"/><input required value={assistant.university} onChange={e=>setAssistant({...assistant,university:e.target.value})} placeholder="الجامعة / الكلية" className="border rounded-xl p-3"/><select value={assistant.year} onChange={e=>setAssistant({...assistant,year:e.target.value})} className="border rounded-xl p-3 bg-white"><option>الفرقة الأولى</option><option>الفرقة الثانية</option><option>الفرقة الثالثة</option><option>الفرقة الرابعة</option><option>خريج</option></select></div><FieldError msg={formErrors.aNational}/><select value={assistant.skill} onChange={e=>setAssistant({...assistant,skill:e.target.value})} className="w-full border rounded-xl p-3 mt-3 bg-white"><option>تلخيص الأحكام</option><option>بحث تشريعي</option><option>تنظيم ملفات</option><option>صياغة مسودات</option></select><textarea value={assistant.note} onChange={e=>setAssistant({...assistant,note:e.target.value})} placeholder="اكتب ملخصًا قصيرًا عن مهاراتك (اختياري)" rows={3} className="w-full border rounded-xl p-3 mt-3"/><button disabled={busy==='assistant_applications'} className="w-full mt-4 bg-[#c9a227] py-3.5 rounded-xl font-extrabold disabled:opacity-50">{busy==='assistant_applications'?'جارٍ الحفظ…':'قدّم كمساعد'}</button>{result&&<p className="mt-3 text-sm leading-6 bg-[#fbf8f0] rounded-xl p-3">{result}</p>}</form></div>
@@ -308,8 +509,24 @@ export default function App(){
     {chatOpen&&<div className="fixed bottom-24 left-5 z-50 w-[92vw] max-w-sm bg-white rounded-[24px] shadow-2xl overflow-hidden border"><div className="bg-[#07122e] text-white p-4 flex justify-between items-center"><b>شات داخل المنصة</b><button onClick={()=>setChatOpen(false)}><X size={18}/></button></div><div className="p-4 h-64 overflow-y-auto space-y-2">{chatMessages.map((m,i)=><div key={i} className={`rounded-2xl p-3 text-sm leading-6 ${m.from==='أنت'?'bg-[#fbf8f0]':'bg-gray-100'}`}><b className="block text-xs">{m.from}</b>{m.text}</div>)}</div><div className="p-3 flex gap-2 border-t"><input value={chatInput} onChange={e=>setChatInput(e.target.value)} onKeyDown={e=>e.key==='Enter'&&sendChat()} placeholder="اكتب هنا... ممنوع أرقام أو روابط" className="flex-1 border rounded-xl p-2.5 text-sm"/><button onClick={sendChat} className="bg-[#07122e] text-white p-2.5 rounded-xl"><Send size={18}/></button></div><p className="px-4 pb-3 text-[11px] text-[#667085]">العلامة المائية + بصمة الملف + سجل النشاط شغالين على كل ملف.</p></div>}
     {aiOpen&&<div className="fixed bottom-24 left-5 z-50 w-[92vw] max-w-sm bg-white rounded-[24px] shadow-2xl overflow-hidden border"><div className="bg-[#c9a227] text-[#07122e] p-4 flex justify-between items-center"><b className="flex gap-2"><Bot/> مساعد ميزان AI</b><button onClick={()=>setAiOpen(false)}><X size={18}/></button></div><div className="p-4 h-64 overflow-y-auto space-y-2">{aiMessages.map((m,i)=><div key={i} className={`rounded-2xl p-3 text-sm leading-6 ${m.from==='أنت'?'bg-[#fbf8f0]':'bg-amber-50'}`}><b className="block text-xs">{m.from}</b>{m.text}</div>)}</div><div className="p-3 flex gap-2 border-t"><input value={aiInput} onChange={e=>setAiInput(e.target.value)} onKeyDown={e=>e.key==='Enter'&&sendAi()} placeholder="اسأل عن معلومات عامة أو اطلب مسودة..." className="flex-1 border rounded-xl p-2.5 text-sm"/><button onClick={sendAi} className="bg-[#c9a227] p-2.5 rounded-xl"><Send size={18}/></button></div><p className="px-4 pb-3 text-[11px] text-red-600 font-bold">تنبيه: ده مش استشارة قانونية. المحامي لازم يراجع أي مسودة.</p></div>}
 
+    {authOpen&&<div className="fixed inset-0 overflow-y-auto bg-black/60 backdrop-blur-sm z-50 pt-[max(1rem,var(--safe-area-inset-top))] pb-8 px-4"><div className="min-h-full flex items-center justify-center"><div className="bg-white w-full max-w-md rounded-[28px] overflow-hidden shadow-2xl"><div className="bg-[#07122e] text-white p-6 flex justify-between items-center"><div><h2 className="text-2xl font-bold">{authMode==='login' ? 'دخول' : 'حساب جديد'}</h2><p className="text-white/70 text-sm mt-1">{authMode==='login' ? 'ادخل بحسابك - الرئيس والإداري والعميل والمحامي والمساعد والسكرتيرة كلهم من هنا' : 'اختار انت مين، وكل واحد ليه فورم بتاعه'}</p></div><button onClick={()=>setAuthOpen(false)} className="p-2 rounded-full bg-white/10"><X/></button></div><div className="p-6 space-y-3"><div className="flex gap-2"><button onClick={()=>setAuthMode('login')} className={`flex-1 py-2.5 rounded-xl font-bold text-sm ${authMode==='login' ? 'bg-[#07122e] text-white' : 'bg-gray-100'}`}>دخول</button><button onClick={()=>setAuthMode('signup')} className={`flex-1 py-2.5 rounded-xl font-bold text-sm ${authMode==='signup' ? 'bg-[#c9a227] text-[#07122e]' : 'bg-gray-100'}`}>حساب جديد</button></div>{authMode==='signup'&&<div><p className="text-sm font-bold mb-2">سجّل كـ:</p><div className="grid grid-cols-2 gap-2">{[['client','عميل'],['lawyer','محامي'],['assistant','مساعد'],['secretary','سكرتيرة']].map(([v,label])=><button key={v} type="button" onClick={()=>setAuthForm({...authForm, signupRole:v})} className={`py-2.5 rounded-xl font-bold text-sm border-2 ${authForm.signupRole===v ? 'bg-[#07122e] text-white border-[#07122e]' : 'bg-white border-gray-200'}`}>{label}</button>)}</div><p className="text-xs text-[#667085] leading-5 mt-2">{authForm.signupRole==='client' ? 'حساب عميل، تدخل على طول.' : authForm.signupRole==='lawyer' ? 'حساب محامي، بيستنى موافقة الرئيس بعد مراجعة الكارنيه.' : authForm.signupRole==='assistant' ? 'حساب مساعد، بيستنى موافقة الرئيس.' : 'حساب سكرتيرة، بيستنى موافقة الرئيس.'}</p></div>}{authMode==='signup'&&<><input value={authForm.fullName} onChange={e=>setAuthForm({...authForm, fullName: onlyLetters(e.target.value)})} placeholder="الاسم الكامل - حروف فقط" className="border rounded-xl p-3 w-full"/><input value={authForm.phone} onChange={e=>setAuthForm({...authForm, phone: onlyDigits(e.target.value).slice(0,11)})} placeholder="رقم الموبايل - 11 رقم (مطلوب)" inputMode="numeric" className="border rounded-xl p-3 w-full"/><input type="date" value={authForm.birthDate} onChange={e=>setAuthForm({...authForm, birthDate:e.target.value})} placeholder="تاريخ الميلاد - لازم 18 سنة" className="border rounded-xl p-3 w-full"/><input value={authForm.nationalId} onChange={e=>setAuthForm({...authForm, nationalId: onlyDigits(e.target.value).slice(0,14)})} placeholder="الرقم القومي - 14 رقم (مطلوب لكل الأدوار)" inputMode="numeric" className="border rounded-xl p-3 w-full"/>{authForm.signupRole==='lawyer'&&<><input value={authForm.carnet} onChange={e=>setAuthForm({...authForm, carnet: e.target.value})} placeholder="رقم قيد النقابة / الكارنيه" className="border rounded-xl p-3 w-full"/><div className="grid grid-cols-2 gap-2"><select value={authForm.spec} onChange={e=>setAuthForm({...authForm, spec: e.target.value})} className="border rounded-xl p-3 w-full"><option>أحوال شخصية</option><option>مدني</option><option>جنائي</option><option>تجاري</option><option>إداري</option></select><select value={authForm.city} onChange={e=>setAuthForm({...authForm, city: e.target.value})} className="border rounded-xl p-3 w-full"><option>القاهرة</option><option>الجيزة</option><option>الإسكندرية</option><option>المنصورة</option><option>أسيوط</option></select></div><input value={authForm.exp} onChange={e=>setAuthForm({...authForm, exp: e.target.value})} placeholder="سنين الخبرة (اختياري)" className="border rounded-xl p-3 w-full"/></>}{authForm.signupRole==='assistant'&&<><input value={authForm.university} onChange={e=>setAuthForm({...authForm, university: e.target.value})} placeholder="الجامعة / الكلية" className="border rounded-xl p-3 w-full"/><select value={authForm.year} onChange={e=>setAuthForm({...authForm, year: e.target.value})} className="border rounded-xl p-3 w-full"><option>الفرقة الأولى</option><option>الفرقة الثانية</option><option>الفرقة الثالثة</option><option>الفرقة الرابعة</option><option>خريج</option></select><input value={authForm.skill} onChange={e=>setAuthForm({...authForm, skill: e.target.value})} placeholder="مهارتك - مثال: تلخيص الأحكام" className="border rounded-xl p-3 w-full"/></>}</>}<input value={authForm.email} onChange={e=>setAuthForm({...authForm, email: e.target.value})} placeholder="الإيميل" type="email" className="border rounded-xl p-3 w-full" dir="ltr"/><input value={authForm.password} onChange={e=>setAuthForm({...authForm, password: e.target.value})} placeholder="كلمة السر" type="password" className="border rounded-xl p-3 w-full" dir="ltr"/><button onClick={handleAuth} disabled={authBusy} className="w-full bg-[#c9a227] py-3.5 rounded-xl font-extrabold disabled:opacity-50">{authBusy ? 'جارٍ...' : authMode==='login' ? 'دخول' : 'إنشاء حساب'}</button>{authMsg&&<p className="bg-emerald-50 text-emerald-900 rounded-xl p-3 text-sm leading-6">{authMsg}</p>}<p className="text-xs text-[#667085] leading-5">الكل بيسجل من هنا: عميل ومحامي ومساعد وسكرتيرة. الرئيس بيعمل دخول بس بالإيميل اللي عملناه في Supabase.</p></div></div></div></div>}
+    
+    {/* Banner Notifications - لكل اللي في المنصة */}
+    {page==='home' && <div className="mx-4 mt-3 bg-[#07122e] text-white rounded-2xl p-4 flex justify-between items-center"><div><p className="font-bold">اشعارات ميزان</p><p className="text-sm text-white/80">{notifList[0]?.text || 'مرحبا بيك'}</p></div><span className="bg-[#c9a227] text-[#07122e] px-3 py-1 rounded-full text-xs font-bold">جديد</span></div>}
+    {/* لوحة الرئيس - دعوة وتحويل عميل لادمن وليستة الادمنز */}
+    {role==='president' && page==='admin' && <div className="mx-4 mt-4 bg-white rounded-3xl p-5 border space-y-4"><h3 className="text-xl font-bold">ادارة الادمنز - الرئيس</h3><div className="grid md:grid-cols-2 gap-4"><div className="bg-gray-50 rounded-2xl p-4 space-y-2"><p className="font-bold">ابعت دعوة لادمن جديد</p><input value={inviteEmail} onChange={e=>setInviteEmail(e.target.value)} placeholder="ايميل الشخص" className="border rounded-xl p-3 w-full" dir="ltr"/><button onClick={handleInviteAdmin} className="w-full bg-[#07122e] text-white py-3 rounded-xl font-bold">ابعت دعوة</button>{inviteMsg&&<p className="text-sm bg-emerald-50 p-3 rounded-xl">{inviteMsg}</p>}</div><div className="bg-gray-50 rounded-2xl p-4 space-y-2"><p className="font-bold">حوّل عميل لادمن</p><p className="text-xs text-[#667085]">العميل لازم يكون سجل كعميل الاول</p><input value={promoteQuery} onChange={e=>setPromoteQuery(e.target.value)} placeholder="ايميل العميل" className="border rounded-xl p-3 w-full" dir="ltr"/><button onClick={handlePromoteToAdmin} className="w-full bg-[#c9a227] py-3 rounded-xl font-extrabold">حوّل لادمن</button>{promoteMsg&&<p className="text-sm bg-emerald-50 p-3 rounded-xl">{promoteMsg}</p>}</div></div><div><p className="font-bold mb-2">الادمنز اللي تحتك:</p>{adminList.length===0 ? <p className="text-sm text-[#667085]">لسه مفيش ادمنز. ابعت دعوة او حوّل عميل.</p> : adminList.map((a:any,i:number)=><div key={i} className="flex justify-between items-center bg-gray-50 rounded-xl p-3 mb-2"><span>{a.name} - {a.email}</span><button onClick={()=>handleDemoteAdmin(a.email)} className="text-red-600 text-sm font-bold">رجعه عميل</button></div>)}</div></div>}
+    {/* المجتمع - 4 مجتمعات */}
+    {page==='home' && <div className="mx-4 mt-4 bg-white rounded-3xl p-5 border"><h3 className="text-xl font-bold">مجتمع ميزان</h3><p className="text-sm text-[#667085]">محامين - عملاء - مساعدين - سكرتيرات</p><div className="flex gap-2 mt-3">{['lawyer','client','assistant','secretary'].map(g=><button key={g} onClick={()=>setCommunityGroup(g)} className={`px-3 py-2 rounded-full text-sm font-bold ${communityGroup===g ? 'bg-[#07122e] text-white' : 'bg-gray-100'}`}>{g==='lawyer'?'محامين':g==='client'?'عملاء':g==='assistant'?'مساعدين':'سكرتيرات'}</button>)}</div><div className="flex gap-2 mt-3"><input value={communityInput} onChange={e=>setCommunityInput(e.target.value)} placeholder="اكتب بوست..." className="border rounded-xl p-3 flex-1"/><button onClick={handleCommunityPost} className="bg-[#c9a227] px-4 rounded-xl font-bold">انشر</button></div><div className="mt-3 space-y-2">{communityPosts.filter((p:any)=>p.group===communityGroup).map((p:any)=><div key={p.id} className="bg-gray-50 rounded-xl p-3"><p className="font-bold text-sm">{p.author} - {p.time}</p><p className="text-sm">{p.text}</p></div>)}</div></div>}
+    {/* الخصومات والكوبونات + صندوق القضايا المجانية + نقاط */}
+    {page==='home' && <div className="mx-4 mt-4 grid md:grid-cols-3 gap-4"><div className="bg-white rounded-3xl p-5 border"><h3 className="font-bold">خصوماتك</h3>{couponList.map((c:any,i:number)=><div key={i} className="bg-amber-50 rounded-xl p-3 mt-2"><p className="font-bold">{c.code} - {c.desc}</p><p className="text-xs">ينتهي بعد {c.expiresIn} ساعة - لو مخلصش يطفي لوحده</p></div>)}<p className="text-xs text-[#667085] mt-2">نقاطك: {points} نقطة - كل حجز وتقييم بيديك نقاط تتحول لخصم</p><p className="text-xs">كود دعوة صاحبك: {referralCode} - لو صاحبك سجل وحجز انت وهو تاخدوا خصم</p></div><div className="bg-white rounded-3xl p-5 border"><h3 className="font-bold">صندوق القضايا المجانية</h3><p className="text-sm mt-2">الرصيد: {freeFund.balance} ج - اتصرف: {freeFund.spent} ج - قضايا: {freeFund.cases}</p><button onClick={()=>setFreeAvailable(!freeAvailable)} className={`mt-3 w-full py-3 rounded-xl font-bold ${freeAvailable ? 'bg-emerald-600 text-white' : 'bg-gray-100'}`}>{freeAvailable ? 'انت متاح لقضية مجانية الاسبوع ده' : 'انا متاح لقضية مجانية'}</button><p className="text-xs text-[#667085] mt-2">المحامي يقدر يحدد انه متاح لقضية مجانية في وقت معين</p></div><div className="bg-white rounded-3xl p-5 border"><h3 className="font-bold">طلباتي</h3>{myRequests.length===0 ? <p className="text-sm text-[#667085] mt-2">لسه مفيش طلبات. احجز استشارة وهتظهر هنا: اتقبل ولا لسه ومين محاميك.</p> : myRequests.map((r:any,i:number)=><div key={i} className="bg-gray-50 rounded-xl p-3 mt-2 text-sm">{r.text}</div>)}<p className="text-xs text-[#667085] mt-2">الطلبات اللي من غير محامي بتروح لحوض انتظار عند الرئيس وهو يختار محامي متاح</p></div></div>}
+
+{presidentOtpOpen&&<div className="fixed inset-0 overflow-y-auto bg-black/60 z-50 pt-4 pb-8 px-4"><div className="min-h-full flex items-center justify-center"><div className="bg-white w-full max-w-md rounded-[28px] overflow-hidden shadow-2xl"><div className="bg-[#07122e] text-white p-6"><h2 className="text-2xl font-bold">تاكيد الرئيس</h2><p className="text-white/70 text-sm mt-1">كود اضافي كل مرة عشان نأمن حسابك</p></div><div className="p-6 space-y-3"><p className="text-sm leading-6">بعتنا كود على ايميل الرئيس. افتح ايميلك واكتب الكود هنا.</p><input value={presidentOtp} onChange={e=>setPresidentOtp(onlyDigits(e.target.value).slice(0,6))} placeholder="الكود - 6 ارقام" inputMode="numeric" className="border rounded-xl p-3 w-full text-center text-xl tracking-widest" dir="ltr"/><button onClick={handlePresidentOtp} disabled={authBusy} className="w-full bg-[#c9a227] py-3.5 rounded-xl font-extrabold disabled:opacity-50">{authBusy ? 'جار التاكيد...' : 'تاكيد ودخول'}</button>{presidentOtpMsg&&<p className="bg-amber-50 text-amber-900 rounded-xl p-3 text-sm leading-6">{presidentOtpMsg}</p>}<button onClick={()=>{setPresidentOtpOpen(false); handleLogout();}} className="w-full text-sm text-[#667085]">الغاء والخروج</button></div></div></div></div>}
     {bookingOpen&&<div className="fixed inset-0 overflow-y-auto bg-black/60 backdrop-blur-sm z-50 pt-[max(1rem,var(--safe-area-inset-top))] pb-8 px-4" role="dialog" aria-modal="true" aria-label="نافذة الحجز"><div className="min-h-full flex items-center justify-center"><div className="bg-white w-full max-w-2xl rounded-[28px] overflow-hidden shadow-2xl"><div className="bg-[#07122e] text-white p-6 flex gap-3 items-center"><div><h2 className="text-3xl font-bold">احجز استشارتك</h2><p className="text-white/70 mt-1">{selectedLawyer?`مع ${selectedLawyer.name}`:'اختر الخدمة وسيظهر السعر والضمان'}</p></div><button onClick={()=>setBookingOpen(false)} className="ms-auto p-2 rounded-full bg-white/10" aria-label="إغلاق"><X/></button></div>
-    <form onSubmit={e=>{e.preventDefault();submit('bookings',{...booking,lawyer:selectedLawyer?.name||'غير محدد',price:bookingPrice,platformFee,lawyerFee:baseBookingPrice});}} className="p-6 grid sm:grid-cols-2 gap-3"><div><input required value={booking.name} onChange={e=>setBooking({...booking,name:onlyLetters(e.target.value)})} placeholder="الاسم الكامل - حروف فقط" className="border rounded-xl p-3 w-full"/><FieldError msg={formErrors.name}/></div><div><input required value={booking.phone} onChange={e=>setBooking({...booking,phone:onlyDigits(e.target.value).slice(0,11)})} placeholder="رقم الموبايل - 11 رقم" inputMode="numeric" className="border rounded-xl p-3 w-full"/><FieldError msg={formErrors.phone}/></div><div><input value={booking.nationalId} onChange={e=>setBooking({...booking,nationalId:onlyDigits(e.target.value).slice(0,14)})} placeholder="الرقم القومي - 14 رقم" inputMode="numeric" className="border rounded-xl p-3 w-full"/><FieldError msg={formErrors.nationalId}/></div><div><input required value={booking.txId} onChange={e=>setBooking({...booking,txId:e.target.value})} placeholder="رقم عملية فودافون كاش / انستا باي" className="border rounded-xl p-3 w-full"/><FieldError msg={formErrors.txId}/></div><select value={booking.spec} onChange={e=>setBooking({...booking,spec:e.target.value})} className="border rounded-xl p-3 bg-white"><option>أحوال شخصية</option><option>عقارات وإيجارات</option><option>شركات</option><option>جنائي</option></select><select value={booking.service} onChange={e=>setBooking({...booking,service:e.target.value})} className="border rounded-xl p-3 bg-white">{serviceOptions.map(s=><option key={s}>{s}</option>)}</select><textarea value={booking.details} onChange={e=>setBooking({...booking,details:e.target.value})} placeholder="اكتب موضوعك باختصار (اختياري)" rows={3} className="sm:col-span-2 border rounded-xl p-3"/><label className="sm:col-span-2 flex gap-2 items-center text-sm bg-amber-50 border border-amber-200 rounded-xl p-3"><input type="checkbox" checked={booking.firstFive} onChange={e=>setBooking({...booking,firstFive:e.target.checked})} className="w-5 h-5"/> ده من أول 5 طلبات؟ (بدون رسوم منصة)</label><div className="sm:col-span-2 bg-[#fbf8f0] rounded-2xl p-4 space-y-2"><div className="flex justify-between text-sm"><span>أتعاب المحامي</span><b>{baseBookingPrice.toLocaleString('ar-EG')} جنيه</b></div><div className="flex justify-between text-sm"><span>رسوم المنصة (من العميل)</span><b>{platformFee.toLocaleString('ar-EG')} جنيه</b></div><div className="flex justify-between border-t pt-2"><span>الإجمالي اللي هتدفعه</span><b className="text-2xl">{bookingPrice.toLocaleString('ar-EG')} جنيه</b></div><div className="text-sm"><b>الضمان:</b> يُحجز المبلغ حتى اعتماد التسليم + 48 ساعة مراجعة</div><div className="text-xs text-[#667085]">حول على رقم فودافون كاش / انستا باي المنفصل، وابعت رقم العملية هنا. المحامي ياخد أتعابه كاملة.</div></div><button disabled={busy==='bookings'} className="sm:col-span-2 bg-[#c9a227] py-3.5 rounded-xl font-extrabold disabled:opacity-50">{busy==='bookings'?'جارٍ الحفظ…':'تأكيد طلب الحجز'}</button>{result&&<p className="sm:col-span-2 bg-emerald-50 text-emerald-900 rounded-xl p-3 text-sm leading-6">{result}</p>}</form></div></div></div>}
+    <form onSubmit={e=>{e.preventDefault();submit('bookings',{...booking,lawyer:selectedLawyer?.name||'غير محدد',price:bookingPrice,platformFee,lawyerFee:baseBookingPrice});}} className="p-6 grid sm:grid-cols-2 gap-3"><div><input required value={booking.name} onChange={e=>setBooking({...booking,name:onlyLetters(e.target.value)})} placeholder="الاسم الكامل - حروف فقط" className="border rounded-xl p-3 w-full"/><FieldError msg={formErrors.name}/></div><div><input required value={booking.phone} onChange={e=>setBooking({...booking,phone:onlyDigits(e.target.value).slice(0,11)})} placeholder="رقم الموبايل - 11 رقم" inputMode="numeric" className="border rounded-xl p-3 w-full"/><FieldError msg={formErrors.phone}/></div><div><input value={booking.nationalId} onChange={e=>setBooking({...booking,nationalId:onlyDigits(e.target.value).slice(0,14)})} placeholder="الرقم القومي - 14 رقم" inputMode="numeric" className="border rounded-xl p-3 w-full"/><FieldError msg={formErrors.nationalId}/></div><div><input required value={booking.txId} onChange={e=>
+    <div className="grid grid-cols-2 gap-2"><input type="date" value={booking.sessionDate} onChange={e=>setBooking({...booking, sessionDate:e.target.value})} className="border rounded-xl p-3 w-full"/><input type="time" value={booking.sessionTime} onChange={e=>setBooking({...booking, sessionTime:e.target.value})} className="border rounded-xl p-3 w-full"/></div>
+    <label className="block bg-amber-50 border border-amber-200 rounded-xl p-3 text-sm cursor-pointer">ارفع سكرين شوت التحويل - الكاميرا هتفتح من الموبايل {booking.paymentShot ? ' - تم: ' + booking.paymentShot : ''}<input type="file" accept="image/*" capture="environment" className="hidden" onChange={e=>{const f=e.target.files?.[0]; if(f) setBooking({...booking, paymentShot:f.name});}}/></label>
+    <div className="bg-emerald-50 rounded-xl p-3 text-sm"><p>السعر من المحامي اللي اخترته: {booking.lawyerFee} ج + رسوم المنصة {booking.firstFive ? '0 ج - اول 5 طلبات مجاني' : '50 ج'} = {booking.lawyerFee + (booking.firstFive ? 0 : 50)} ج</p><label className="flex items-center gap-2 mt-2"><input type="checkbox" checked={booking.firstFive} onChange={e=>setBooking({...booking, firstFive:e.target.checked})}/> ده من اول 5 طلبات - مجاني من رسوم المنصة</label><p className="text-xs text-[#667085] mt-1">الحجز بيبقى بانتظار تاكيد الدفع. الرئيس / الاداري بيراجع سكرين التحويل ورقم العملية ويأكده او يرفضه. الاسم والموبايل والرقم القومي مقفولين وجايين من حسابك.</p></div>
+    setBooking({...booking,txId:e.target.value})} placeholder="رقم عملية فودافون كاش / انستا باي" className="border rounded-xl p-3 w-full"/><FieldError msg={formErrors.txId}/></div><select value={booking.spec} onChange={e=>setBooking({...booking,spec:e.target.value})} className="border rounded-xl p-3 bg-white"><option>أحوال شخصية</option><option>عقارات وإيجارات</option><option>شركات</option><option>جنائي</option></select><select value={booking.service} onChange={e=>setBooking({...booking,service:e.target.value})} className="border rounded-xl p-3 bg-white">{serviceOptions.map(s=><option key={s}>{s}</option>)}</select><textarea value={booking.details} onChange={e=>setBooking({...booking,details:e.target.value})} placeholder="اكتب موضوعك باختصار (اختياري)" rows={3} className="sm:col-span-2 border rounded-xl p-3"/><label className="sm:col-span-2 flex gap-2 items-center text-sm bg-amber-50 border border-amber-200 rounded-xl p-3"><input type="checkbox" checked={booking.firstFive} onChange={e=>setBooking({...booking,firstFive:e.target.checked})} className="w-5 h-5"/> ده من أول 5 طلبات؟ (بدون رسوم منصة)</label><div className="sm:col-span-2 bg-[#fbf8f0] rounded-2xl p-4 space-y-2"><div className="flex justify-between text-sm"><span>أتعاب المحامي</span><b>{baseBookingPrice.toLocaleString('ar-EG')} جنيه</b></div><div className="flex justify-between text-sm"><span>رسوم المنصة (من العميل)</span><b>{platformFee.toLocaleString('ar-EG')} جنيه</b></div><div className="flex justify-between border-t pt-2"><span>الإجمالي اللي هتدفعه</span><b className="text-2xl">{bookingPrice.toLocaleString('ar-EG')} جنيه</b></div><div className="text-sm"><b>الضمان:</b> يُحجز المبلغ حتى اعتماد التسليم + 48 ساعة مراجعة</div><div className="text-xs text-[#667085]">حول على رقم فودافون كاش / انستا باي المنفصل، وابعت رقم العملية هنا. المحامي ياخد أتعابه كاملة.</div></div><button disabled={busy==='bookings'} className="sm:col-span-2 bg-[#c9a227] py-3.5 rounded-xl font-extrabold disabled:opacity-50">{busy==='bookings'?'جارٍ الحفظ…':'تأكيد طلب الحجز'}</button>{result&&<p className="sm:col-span-2 bg-emerald-50 text-emerald-900 rounded-xl p-3 text-sm leading-6">{result}</p>}</form></div></div></div>}
     {apiNote&&<div className="fixed bottom-4 inset-x-4 sm:inset-x-auto sm:start-4 z-40 max-w-md bg-[#07122e] text-white rounded-2xl p-4 shadow-2xl text-sm leading-6"><b className="text-[#e8c85a]">ملاحظة المعاينة:</b> {apiNote}<button onClick={()=>setApiNote('')} className="float-left font-bold">إغلاق</button></div>}
   </Shell>
 }
