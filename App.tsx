@@ -141,10 +141,13 @@ async function supabaseVerifyPresidentOtp(email:string, token:string){
   const ctrl = new AbortController();
   const tm = setTimeout(()=>ctrl.abort(), 15000);
   try{
-    const res = await fetch(`${SUPABASE_URL}/auth/v1/verify`, {method:'POST', headers:{'apikey':SUPABASE_ANON,'Content-Type':'application/json'}, body: JSON.stringify({email, token, type:'email'}), signal: ctrl.signal});
-    const data = await res.json().catch(()=>({}));
-    if(!res.ok) throw new Error('wrong code');
-    return data;
+    let res = await fetch(`${SUPABASE_URL}/auth/v1/verify`, {method:'POST', headers:{'apikey':SUPABASE_ANON,'Content-Type':'application/json'}, body: JSON.stringify({email, token, type:'email'}), signal: ctrl.signal});
+    let data = await res.json().catch(()=>({}));
+    if(res.ok) return data;
+    res = await fetch(`${SUPABASE_URL}/auth/v1/verify`, {method:'POST', headers:{'apikey':SUPABASE_ANON,'Content-Type':'application/json'}, body: JSON.stringify({email, token, type:'signup'}), signal: ctrl.signal});
+    data = await res.json().catch(()=>({}));
+    if(res.ok) return data;
+    throw new Error('wrong code');
   }catch(e:any){
     if(e?.name==='AbortError') throw new Error('timeout');
     throw e;
@@ -391,9 +394,10 @@ export default function App(){
           try{ await supabaseSendPresidentOtp(authForm.email.trim()); setPresidentOtpMsg('بعتنا كود تاكيد على ايميل الرئيس.'); }catch{ setPresidentOtpMsg('تعذر ارسال الكود'); }
           setAuthOpen(false);
           setPresidentOtpOpen(true);
+          setAuthBusy(false);
           return;
         }
-        if(prof){ setAuthProfile(prof); if(prof.role) setRole(prof.role as Role); if(prof.status==='قيد المراجعة'){ setAuthMsg('دخلت، بس حسابك لسه قيد المراجعة.'); setTimeout(()=>setAuthOpen(false), 1200); return; } }
+        if(prof){ setAuthProfile(prof); if(prof.role) setRole(prof.role as Role); if(prof.status==='قيد المراجعة'){ setAuthMsg('دخلت، بس حسابك لسه قيد المراجعة.'); setAuthBusy(false); setTimeout(()=>setAuthOpen(false), 1200); return; } }
         setAuthMsg('تم الدخول بنجاح.');
         setTimeout(()=>setAuthOpen(false), 600);
       }
@@ -406,7 +410,11 @@ export default function App(){
     setAuthBusy(true);
     try{
       const data = await supabaseVerifyPresidentOtp(presidentOtpEmail, presidentOtp.trim());
-      if(data?.access_token) localStorage.setItem('mizan_token', data.access_token);
+      const newToken = data?.access_token || data?.session?.access_token || null;
+      if(newToken) localStorage.setItem('mizan_token', newToken);
+      if(data?.user) setAuthUser(data.user);
+      const prof = await supabaseGetProfile(presidentOtpEmail, newToken || undefined);
+      if(prof) setAuthProfile(prof);
       setRole('president');
       setPresidentOtpOpen(false);
       setAuthProfile((p:any)=>({...(p||{}),role:'president'}));
@@ -419,7 +427,9 @@ export default function App(){
     setAuthBusy(true);
     try{
       const data = await supabaseVerifyPresidentOtp(verifyOtpEmail, verifyOtp.trim());
-      if(data?.access_token) localStorage.setItem('mizan_token', data.access_token);
+      const newToken = data?.access_token || data?.session?.access_token || null;
+      if(newToken) localStorage.setItem('mizan_token', newToken);
+      if(data?.user) setAuthUser(data.user);
       const pend = verifyOtpPending;
       if(pend && !pend.isLoginRetry){
         // كمل إنشاء البروفايل بعد التأكيد بالكود
@@ -430,20 +440,32 @@ export default function App(){
         if(pend.role==='assistant'){
           try{ await supabaseInsert('assistant_applications',{full_name:pend.fullName, phone:pend.phone||null, national_id:pend.nationalId||null, university:pend.university||null, year:pend.year, skill:pend.skill, note:null, status:'قيد المراجعة'}); }catch{}
         }
-        // دخول تلقائي بعد التأكيد
-        try{
-          const loginData = await supabaseAuthLogin(pend.email, pend.password);
-          if(loginData?.access_token){ localStorage.setItem('mizan_token', loginData.access_token); setAuthUser(loginData.user); const prof = await supabaseGetProfile(pend.email, loginData.access_token); if(prof){ setAuthProfile(prof); if(prof.role) setRole(prof.role as Role); } }
-        }catch{}
+        // دخول تلقائي بعد التأكيد - نستخدم جلسة الكود نفسها، مش دخول بكلمة السر تاني
+        // لأن دخول كلمة السر كان بيفشل بـ Email not confirmed وبيتبلع في catch فاضي، فاليوزر كان بيفضل بره
+        if(newToken){
+          const prof = await supabaseGetProfile(pend.email, newToken);
+          if(prof){ setAuthProfile(prof); if(prof.role) setRole(prof.role as Role); }
+          else if(pend.role){ setRole(pend.role as Role); }
+        } else {
+          try{
+            const loginData = await supabaseAuthLogin(pend.email, pend.password);
+            if(loginData?.access_token){ localStorage.setItem('mizan_token', loginData.access_token); setAuthUser(loginData.user); const prof = await supabaseGetProfile(pend.email, loginData.access_token); if(prof){ setAuthProfile(prof); if(prof.role) setRole(prof.role as Role); } }
+          }catch{}
+        }
         setVerifyOtpOpen(false);
         setAuthMsg(pend.needReview ? 'تم تأكيد إيميلك. حسابك قيد المراجعة، أول ما الرئيس يقبله هتدخل على واجهتك.' : 'تم تأكيد إيميلك ودخولك بنجاح.');
         setAuthOpen(true);
         setTimeout(()=>setAuthOpen(false), 1500);
       } else if(pend && pend.isLoginRetry){
-        try{
-          const loginData = await supabaseAuthLogin(pend.email, pend.password);
-          if(loginData?.access_token){ localStorage.setItem('mizan_token', loginData.access_token); setAuthUser(loginData.user); const prof = await supabaseGetProfile(pend.email, loginData.access_token); if(prof){ setAuthProfile(prof); if(prof.role) setRole(prof.role as Role); } }
-        }catch{}
+        if(newToken){
+          const prof = await supabaseGetProfile(pend.email, newToken);
+          if(prof){ setAuthProfile(prof); if(prof.role) setRole(prof.role as Role); }
+        } else {
+          try{
+            const loginData = await supabaseAuthLogin(pend.email, pend.password);
+            if(loginData?.access_token){ localStorage.setItem('mizan_token', loginData.access_token); setAuthUser(loginData.user); const prof = await supabaseGetProfile(pend.email, loginData.access_token); if(prof){ setAuthProfile(prof); if(prof.role) setRole(prof.role as Role); } }
+          }catch{}
+        }
         setVerifyOtpOpen(false);
         setAuthMsg('تم تأكيد إيميلك ودخولك بنجاح.');
         setAuthOpen(true);
